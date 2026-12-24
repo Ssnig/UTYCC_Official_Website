@@ -43,11 +43,11 @@ export default function VerifyNewPage() {
     e.preventDefault();
     const local: string[] = [];
     if (!sequenceNo.trim()) local.push('စဉ် (ကျောင်းဝင်အမှတ်) ဖြည့်သွင်းရန် လိုအပ်ပါသည်။');
-    if (!seatNo.trim()) local.push('တက္ကသိုလ်ဝင်တန်း ခုံအမှတ်ဖြည့်သွင်းရန် လိုအစ်ပါသည်။'.replace('လိုအစ်', 'လိုအပ်'));
+    if (!seatNo.trim()) local.push('တက္ကသိုလ်ဝင်တန်း ခုံအမှတ်ဖြည့်သွင်းရန် လိုအပ်ပါသည်။');
     if (!studentName.trim()) local.push('ကျောင်းသား/သူ အမည် (မြန်မာ) ဖြည့်သွင်းရန် လိုအပ်ပါသည်။');
     const finalNrc = nrcApplying ? NRC_PENDING : nrc;
     if (!finalNrc) local.push('နိုင်ငံသားစိစစ်ရေးကတ်အမှတ် ဖြည့်သွင်းရန် လိုအပ်ပါသည်။');
-    if (!dob) local.push('မွေးသက္ကရာဇ် ဖြည့်သွင်းရန် လိုအစ်ပါသည်။'.replace('လိုအစ်', 'လိုအပ်'));
+    if (!dob) local.push('မွေးသက္ကရာဇ် ဖြည့်သွင်းရန် လိုအပ်ပါသည်။');
     if (local.length) { setErrors(local); return; }
 
     setSubmitting(true);

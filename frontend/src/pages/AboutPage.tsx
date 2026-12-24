@@ -14,7 +14,7 @@ const DICT = {
   vision_title: { my: 'ကျွန်ုပ်တို့၏ မျှော်မှန်းချက်', en: 'Our Vision' },
   vision_text: { my: 'နည်းပညာပညာရေးနှင့် သုတေသနတွင် ထိပ်တန်းထူးချွန်သော ဗဟိုဌာနတစ်ခုဖြစ်လာစေရန်၊ ဆန်းသစ်တီထွင်မှုနှင့် ရေရှည်တည်တံ့သော ဖွံ့ဖြိုးတိုးတက်မှုအတွက် ကျွန်ုပ်တို့၏ ပံ့ပိုးမှုများကို ကမ္ဘာက အသိအမှတ်ပြုစေရန်။', en: 'To be a leading center of excellence in technology education and research, recognized globally for our contribution to innovation and sustainable development.' },
   history_title: { my: 'ကျွန်ုပ်တို့၏ သမိုင်းကြောင်း', en: 'Our History' },
-  history_2009_title: { my: '၇၀၁၀ - တည်ထောင်ခြင်း', en: '2010 - Foundation' },
+  history_2009_title: { my: '_guard_ - တည်ထောင်ခြင်း', en: '2010 - Foundation' },
   history_2009_text: { my: 'နည်းပညာတက္ကသိုလ် (ရတနာပုံဆိုက်ဘာစီးတီး) ကို မြန်မာနိုင်ငံ၏ နည်းပညာပညာရေးအတွက် စံတစ်ခုအဖြစ် တည်ထောင်ခဲ့သည်။', en: 'The University of Technology (Yatanarpon Cyber City) was established to be a benchmark for technological education in Myanmar.' },
   history_2012_title: { my: '၇၀၁၄-၇၀၁၅ - ပထမဆုံး ဘွဲ့နှင်းသဘင်', en: '2014-2015 - First Graduating Class' },
   history_2012_text: { my: 'နည်းပညာလောကတွင် မိမိတို့၏ခြေရာကို ချန်ထားရန် အဆင်သင့်ဖြစ်နေသော ကျွန်ုပ်တို့၏ ပထမဆုံး ဘွဲ့ရကျောင်းသားအသုတ်၏ ဘွဲ့နှင်းသဘင်ကို ဂုဏ်ပြုကျင်းပခဲ့သည်။', en: 'Celebrated the convocation of our first batch of graduates, ready to make their mark in the tech industry.' },
