@@ -75,7 +75,7 @@ router.post('/verify-new', verifyLimiter, asyncHandler(async (req, res) => {
   }
 
   const { rows } = await query(
-    'SELECT * FROM pre_approved_students WHERE sequence_no = $1',
+    'SELECT *, to_char(dob, \'YYYY-MM-DD\') AS dob_text FROM pre_approved_students WHERE sequence_no = $1',
     [String(sequence_no).trim()]
   );
   const pre = rows[0];
@@ -85,7 +85,7 @@ router.post('/verify-new', verifyLimiter, asyncHandler(async (req, res) => {
     normalize(pre.seat_no) === normalize(seat_no),
     normalize(pre.student_name_mm) === normalize(student_name_mm),
     nrcMatches(nrc, pre.nrc),
-    new Date(pre.dob).toISOString().slice(0, 10) === String(dob).slice(0, 10),
+    pre.dob_text === String(dob).slice(0, 10),
   ];
   if (!checks.every(Boolean)) {
     return fail(res, 'Verification failed. Details do not match our records.', 403);
