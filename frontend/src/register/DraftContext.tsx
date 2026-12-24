@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useState, ReactNode } from 'react';
 import { registerApi, ApiError } from '../api/client';
+import WizardLayout, { DraftExpired } from './WizardLayout';
 
 export interface Draft {
   kind: 'new' | 'returning';
@@ -89,8 +90,6 @@ function DraftGateInner({ children }: { children: (draft: Draft) => ReactNode })
   return <>{children(draft)}</>;
 }
 
-// Lazy import avoided: WizardLayout imports register.css which pages also import — safe to import directly.
-import WizardLayout, { DraftExpired } from './WizardLayout';
 function DraftExpiredLazy() {
   return (
     <WizardLayout currentStep={0}>
