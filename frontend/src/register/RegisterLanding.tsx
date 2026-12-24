@@ -1,12 +1,9 @@
 import { Link } from 'react-router-dom';
-import SiteHeader from '../components/SiteHeader';
-import SiteFooter from '../components/SiteFooter';
 import './register.css';
 
 export default function RegisterLanding() {
   return (
-    <div className="min-h-screen flex flex-col">
-      <SiteHeader />
+    <div className="min-h-[70vh] flex flex-col">
       <main className="flex-1 flex items-center justify-center p-6 bg-gray-50">
         <div className="w-full max-w-4xl grid md:grid-cols-2 gap-8">
           <Link
@@ -38,7 +35,6 @@ export default function RegisterLanding() {
           </Link>
         </div>
       </main>
-      <SiteFooter />
     </div>
   );
 }

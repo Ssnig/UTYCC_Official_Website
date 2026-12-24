@@ -1,4 +1,5 @@
 import 'dotenv/config';
+import { fileURLToPath } from 'node:url';
 
 export const config = {
   port: parseInt(process.env.PORT || '4000', 10),
@@ -11,7 +12,7 @@ export const config = {
   jwtSecret: process.env.JWT_SECRET || 'dev-only-secret-change-me',
   jwtExpiresIn: process.env.JWT_EXPIRES_IN || '8h',
   maxFileSize: parseInt(process.env.MAX_FILE_SIZE || '5242880', 10),
-  uploadDir: process.env.UPLOAD_DIR || new URL('../uploads/', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1'),
+  uploadDir: process.env.UPLOAD_DIR || fileURLToPath(new URL('../uploads/', import.meta.url)),
   smtp: {
     host: process.env.SMTP_HOST || '',
     port: parseInt(process.env.SMTP_PORT || '465', 10),

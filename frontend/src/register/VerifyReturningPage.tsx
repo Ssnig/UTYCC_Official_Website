@@ -1,7 +1,5 @@
 import { type FormEvent, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import SiteHeader from '../components/SiteHeader';
-import SiteFooter from '../components/SiteFooter';
 import NrcInputGroup from './NrcInputGroup';
 import { nrcTownships as verifyReturningNrcTownships } from './data/verifyReturningNrcTownships';
 import { registerApi, ApiError } from '../api/client';
@@ -73,8 +71,7 @@ export default function VerifyReturningPage() {
   };
 
   return (
-    <div className="min-h-screen flex flex-col">
-      <SiteHeader />
+    <div className="min-h-[70vh] flex flex-col">
       <main className="flex-1 flex items-center justify-center p-4 bg-gray-100">
         <div className="w-full max-w-lg mx-auto bg-white p-8 rounded-2xl shadow-xl">
           <div className="text-center mb-8">
@@ -140,7 +137,6 @@ export default function VerifyReturningPage() {
           </form>
         </div>
       </main>
-      <SiteFooter />
     </div>
   );
 }

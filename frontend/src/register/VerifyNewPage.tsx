@@ -1,7 +1,5 @@
 import { type FormEvent, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import SiteHeader from '../components/SiteHeader';
-import SiteFooter from '../components/SiteFooter';
 import NrcInputGroup from './NrcInputGroup';
 import { nrcTownships as verifyNewNrcTownships } from './data/verifyNewNrcTownships';
 import { toMyanmarNumberString, NRC_PENDING } from './nrc';
@@ -79,8 +77,7 @@ export default function VerifyNewPage() {
   const inputCls = 'w-full px-4 py-3 border border-gray-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500 bg-white';
 
   return (
-    <div className="min-h-screen flex flex-col">
-      <SiteHeader />
+    <div className="min-h-[70vh] flex flex-col">
       <main className="flex-1 flex items-center justify-center p-4 bg-gray-100">
         <div className="w-full max-w-md">
           <div className="bg-white rounded-3xl shadow-2xl p-8 md:p-12">
@@ -164,7 +161,6 @@ export default function VerifyNewPage() {
           </div>
         </div>
       </main>
-      <SiteFooter />
     </div>
   );
 }

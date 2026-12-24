@@ -1,7 +1,5 @@
 import { type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
-import SiteHeader from '../components/SiteHeader';
-import SiteFooter from '../components/SiteFooter';
 import './register.css';
 
 const STEP_LABELS = [
@@ -36,8 +34,7 @@ interface WizardLayoutProps {
 
 export default function WizardLayout({ children, currentStep = 0, isReturning = false }: WizardLayoutProps) {
   return (
-    <div className="min-h-screen flex flex-col">
-      <SiteHeader />
+    <div className="min-h-[70vh] flex flex-col">
       <nav className="wizard-progress" aria-label="Registration progress">
         {STEP_LABELS.map((s, i) => {
           // For returning students the preferences step doesn't exist; fold it into "done".
@@ -55,7 +52,6 @@ export default function WizardLayout({ children, currentStep = 0, isReturning = 
         })}
       </nav>
       <main className="flex-1">{children}</main>
-      <SiteFooter />
     </div>
   );
 }
