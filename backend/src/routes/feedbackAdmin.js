@@ -1,0 +1,50 @@
+import { Router } from 'express';
+import rateLimit from 'express-rate-limit';
+import { query } from '../db.js';
+import { ok, fail, asyncHandler } from '../utils/helpers.js';
+import { requireAdmin } from '../middleware/auth.js';
+import { sendSupportReplyEmail } from '../services/email.js';
+
+const router = Router();
+router.use(requireAdmin);
+
+const replyLimiter = rateLimit({ windowMs: 60_000, max: 20, standardHeaders: true, legacyHeaders: false });
+
+router.get('/', asyncHandler(async (req, res) => {
+  const { q } = req.query;
+  const params = [];
+  let where = '';
+  if (q) {
+    params.push(`%${q}%`);
+    where = `WHERE student_name ILIKE $1 OR student_email ILIKE $1 OR message ILIKE $1`;
+  }
+  const { rows } = await query(
+    `SELECT * FROM feedback ${where} ORDER BY submitted_at DESC LIMIT 500`, params);
+  ok(res, { feedback: rows });
+}));
+
+// Reply to feedback — sends email (was support.php + send_email.php)
+router.post('/:id/reply', replyLimiter, asyncHandler(async (req, res) => {
+  const { reply_message, email_subject } = req.body || {};
+  if (!reply_message?.trim()) return fail(res, 'Reply message is required', 422);
+
+  const { rows } = await query('SELECT * FROM feedback WHERE feedback_id=$1', [req.params.id]);
+  const fb = rows[0];
+  if (!fb) return fail(res, 'Feedback not found', 404);
+
+  await sendSupportReplyEmail(fb.student_name, fb.student_email, email_subject, reply_message, fb.message);
+
+  await query(
+    'UPDATE feedback SET reply_message=$2, replied_at=now() WHERE feedback_id=$1',
+    [fb.feedback_id, reply_message.trim()]
+  );
+  ok(res, { message: 'Reply sent' });
+}));
+
+router.delete('/:id', asyncHandler(async (req, res) => {
+  const { rowCount } = await query('DELETE FROM feedback WHERE feedback_id=$1', [req.params.id]);
+  if (!rowCount) return fail(res, 'Not found', 404);
+  ok(res, { message: 'Deleted' });
+}));
+
+export default router;
