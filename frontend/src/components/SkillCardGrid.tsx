@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useRef, useState, ReactNode } from 'react';
+import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
 
 export interface SkillItem {
   icon: ReactNode;

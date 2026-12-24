@@ -1,10 +1,10 @@
-import { FormEvent, useState } from 'react';
+import { type FormEvent, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import SiteHeader from '../components/SiteHeader';
 import SiteFooter from '../components/SiteFooter';
 import NrcInputGroup from './NrcInputGroup';
-import { verifyReturningNrcTownships } from './data/verifyReturningNrcTownships';
-import { registerApi, ApiError, siteApi } from '../api/client';
+import { nrcTownships as verifyReturningNrcTownships } from './data/verifyReturningNrcTownships';
+import { registerApi, ApiError } from '../api/client';
 import './register.css';
 
 const TOWN = verifyReturningNrcTownships as unknown as Record<string, readonly string[]>;
@@ -88,7 +88,7 @@ export default function VerifyReturningPage() {
             </div>
           )}
 
-          <form onSubmit={handleSubmit} novalidate>
+          <form onSubmit={handleSubmit} noValidate>
             <div className="space-y-6">
               <div>
                 <label htmlFor="student_name_mm" className="block text-sm font-medium text-gray-700">အမည် (မြန်မာစာဖြင့်)</label>

@@ -1,9 +1,9 @@
-import { FormEvent, useMemo, useState } from 'react';
+import { type FormEvent, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import SiteHeader from '../components/SiteHeader';
 import SiteFooter from '../components/SiteFooter';
 import NrcInputGroup from './NrcInputGroup';
-import { verifyNewNrcTownships } from './data/verifyNewNrcTownships';
+import { nrcTownships as verifyNewNrcTownships } from './data/verifyNewNrcTownships';
 import { toMyanmarNumberString, NRC_PENDING } from './nrc';
 import { registerApi, ApiError } from '../api/client';
 import './register.css';

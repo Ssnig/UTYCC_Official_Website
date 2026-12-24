@@ -1,7 +1,7 @@
-import { ReactNode } from 'react';
+import { type ReactNode } from 'react';
 import { useLanguage } from '../../context/LanguageContext';
 import AdvantagesSlider from '../../components/AdvantagesSlider';
-import SkillCardGrid, { SkillItem } from '../../components/SkillCardGrid';
+import SkillCardGrid from '../../components/SkillCardGrid';
 
 const DICT = {
   uni_name: { my: 'နည်းပညာတက္ကသိုလ် (ရတနာပုံဆိုက်ဘာစီးတီး)', en: 'University of Technology (Yatanarpon Cyber City)' },

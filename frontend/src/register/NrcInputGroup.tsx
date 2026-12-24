@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
   MYANMAR_STATE_NUMERALS, NRC_TYPES, composeNrc, convertToMyanmarDigits,
-  isValidNrcNumber, parseNrc, toMyanmarNumberString, NrcParts,
+  isValidNrcNumber, parseNrc, toMyanmarNumberString, type NrcParts,
 } from './nrc';
 
 interface NrcInputGroupProps {

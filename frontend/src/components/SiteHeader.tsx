@@ -69,7 +69,7 @@ export default function SiteHeader() {
   return (
     <div className="bg-white shadow-md sticky top-0 z-50">
       <nav className="container mx-auto px-6 py-3 flex justify-between items-center">
-        <Link to="/" onClick={(e) => { onLogoClick(); }} className="flex items-center space-x-3">
+        <Link to="/" onClick={() => { onLogoClick(); }} className="flex items-center space-x-3">
           <div className="p-2 rounded-lg">
             <img src="/Img/logo/utycc_logo_favicon/favicon.ico" alt="UTYCC Logo" />
           </div>
@@ -85,7 +85,7 @@ export default function SiteHeader() {
             <NavLink
               key={item.to}
               to={item.to}
-              className={({ isActive }) =>
+              className={() =>
                 `transition font-medium ${location.pathname === item.to || (item.to !== '/' && location.pathname.startsWith(item.to))
                   ? 'text-blue-800'
                   : 'text-gray-700 hover:text-blue-800'}`}

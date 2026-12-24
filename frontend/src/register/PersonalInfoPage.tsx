@@ -1,13 +1,13 @@
-import { ChangeEvent, FormEvent, useEffect, useMemo, useState } from 'react';
+import { type ChangeEvent, type FormEvent, useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { registerApi, ApiError, siteApi } from '../api/client';
-import { DraftGate, personalOf, Draft } from './DraftContext';
+import { DraftGate, personalOf, type Draft } from './DraftContext';
 import WizardLayout, { stepIndex } from './WizardLayout';
 import NrcInputGroup from './NrcInputGroup';
-import { formNrcTownships } from './data/formNrcTownships';
+import { nrcTownships as formNrcTownships } from './data/formNrcTownships';
 import { locationData } from './data/locationData';
 import {
-  MYANMAR_CHAR_RE, ENGLISH_CHAR_RE, NRC_PENDING, parseNrc, convertToMyanmarDigits,
+  MYANMAR_CHAR_RE, ENGLISH_CHAR_RE, NRC_PENDING,
 } from './nrc';
 import './register.css';
 
@@ -346,7 +346,7 @@ function PersonalForm({ draft }: { draft: Draft }) {
       if (photoFile) fd.append('photo', photoFile);
       if (removeFlag || photoRemoved) fd.append('remove_photo', '1');
 
-      const res = await registerApi.savePersonal(draft.id ?? '', fd);
+      const res = await registerApi.savePersonal(draftIdFromUrl(), fd);
       // draft.id is the provider id; fall back to URL param
       const step = res.step;
       navigate(step === 'preferences'
@@ -378,7 +378,6 @@ function PersonalForm({ draft }: { draft: Draft }) {
   const inputCls = 'mt-1 w-full px-3 py-2 border border-gray-300 rounded-md bg-white';
   const races = meta?.races ?? [];
   const religions = meta?.religions ?? [];
-  const returningMajor = form.academic_year; // placeholder, major stored in draft
   const draftMajor = draft.data?.new_data?.major ?? draft.data?.student?.selected_major ?? '';
 
   const renderErr = (field: string) =>

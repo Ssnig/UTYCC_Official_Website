@@ -99,7 +99,7 @@ function StatNumber({ raw, suffix = '' }: { raw: string; suffix?: string }) {
 }
 
 export default function HomePage() {
-  const { lang, t } = useLanguage();
+  const { t } = useLanguage();
   const [settings, setSettings] = useState<any>(null);
   const [stats, setStats] = useState<any>(null);
   const [showTop, setShowTop] = useState(false);
