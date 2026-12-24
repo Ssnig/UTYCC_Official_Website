@@ -232,13 +232,13 @@ const SKILL_ICONS: Record<string, ReactNode> = {
   ),
 };
 
-const SKILLS: SkillItem[] = [
-  { iconBg: 'bg-blue-500', icon: SKILL_ICONS.code, _tk: 'prog_lab', title: '', description: 'Programming သင်ခန်းစာများ၊ Software Engineering Project များ၊ Algorithm လေ့ကျင့်ရန်။' },
-  { iconBg: 'bg-green-500', icon: SKILL_ICONS.db, _tk: 'data_lab', title: '', description: 'Database Design, SQL လေ့ကျင့်ခန်းများ၊ Data Analytics နှင့် Big Data စမ်းသပ်ရန်။' },
-  { iconBg: 'bg-yellow-500', icon: SKILL_ICONS.shield, _tk: 'netsec_lab', title: '', description: 'Network Configuration, Simulation နှင့် Cybersecurity လေ့ကျင့်ရန်။' },
-  { iconBg: 'bg-purple-500', icon: SKILL_ICONS.phone, _tk: 'webdev_lab', title: '', description: 'Web Application နှင့် Mobile App တည်ဆောက်ရန်၊ စမ်းသပ်ရန်။' },
-  { iconBg: 'bg-red-500', icon: SKILL_ICONS.brain, _tk: 'ai_lab', title: '', description: 'Artificial Intelligence, Machine Learning Model Training နှင့် Data-driven Project များ ပြုလုပ်ရန်။' },
-  { iconBg: 'bg-indigo-500', icon: SKILL_ICONS.cloud, _tk: 'cloudIoT_lab', title: '', description: 'Cloud-based Application Deployment နှင့် Internet of Things (IoT) Device တွေ အပြန်အလှန်ချိတ်ဆက်သုံးစွဲရန်။' },
+const SKILLS: { iconBg: string; icon: ReactNode; titleKey: string; description: string }[] = [
+  { iconBg: 'bg-blue-500', icon: SKILL_ICONS.code, titleKey: 'prog_lab', description: 'Programming သင်ခန်းစာများ၊ Software Engineering Project များ၊ Algorithm လေ့ကျင့်ရန်။' },
+  { iconBg: 'bg-green-500', icon: SKILL_ICONS.db, titleKey: 'data_lab', description: 'Database Design, SQL လေ့ကျင့်ခန်းများ၊ Data Analytics နှင့် Big Data စမ်းသပ်ရန်။' },
+  { iconBg: 'bg-yellow-500', icon: SKILL_ICONS.shield, titleKey: 'netsec_lab', description: 'Network Configuration, Simulation နှင့် Cybersecurity လေ့ကျင့်ရန်။' },
+  { iconBg: 'bg-purple-500', icon: SKILL_ICONS.phone, titleKey: 'webdev_lab', description: 'Web Application နှင့် Mobile App တည်ဆောက်ရန်၊ စမ်းသပ်ရန်။' },
+  { iconBg: 'bg-red-500', icon: SKILL_ICONS.brain, titleKey: 'ai_lab', description: 'Artificial Intelligence, Machine Learning Model Training နှင့် Data-driven Project များ ပြုလုပ်ရန်။' },
+  { iconBg: 'bg-indigo-500', icon: SKILL_ICONS.cloud, titleKey: 'cloudIoT_lab', description: 'Cloud-based Application Deployment နှင့် Internet of Things (IoT) Device တွေ အပြန်အလှန်ချိတ်ဆက်သုံးစွဲရန်။' },
 ];
 
 const JOB_KEYS = ['job_1', 'job_2', 'job_3', 'job_4', 'job_5', 'job_6', 'job_7', 'job_8', 'job_9', 'job_10'];
