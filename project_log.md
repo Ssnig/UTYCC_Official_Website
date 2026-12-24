@@ -31,5 +31,11 @@
 ## Known follow-ups
 - Seed admin password must be changed; configure real `SMTP_*` for emails (dry-run logs otherwise).
 - `devTeamgame.html` missing ~15 sprite assets (pre-existing).
-- Legacy PHP/MySQL left untouched at root for reference; drop when confident.
 - Production deploy: build frontend, serve `dist/` via Express or CDN, set env vars, run migrate+seed on target DB.
+
+## 2026-12-24 — Legacy cleanup, asset migration & Git sync
+- Configured `http.sslBackend = openssl` and fixed upstream tracking on `feature/pern_stack_remade` → `origin/feature/pern_stack_remade`.
+- Verified `frontend/public/Img/` (133 files) and `frontend/public/CSS/` (15 files) already contain all static assets.
+- Moved legacy runtime uploads into `backend/uploads/`: `uploads_activity/` (32) → `activities/`, `uploadResults/` (75) → `results/`, `payment_receipt/` (2) → `receipts/`, `uploads/` (9) → `photos/`.
+- Removed legacy PHP/HTML/CSS/JS/Backup directories and scratch files (`verify_about.py`, `fix_about.py`, `tmp_lang_lines.txt`, `.DS_Store`) from repo root.
+- Updated `AGENTS.md` and `project_info.md` to reflect the PERN-only layout.

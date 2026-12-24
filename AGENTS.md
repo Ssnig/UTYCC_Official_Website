@@ -1,7 +1,7 @@
 # AGENTS.md — Working in this repo
 
 ## What this is
-PERN-stack rewrite of the UTYCC official website (legacy PHP+MySQL at repo root is **reference only — do not extend it**). Active code lives in `backend/` (Express + PostgreSQL) and `frontend/` (Vite + React + TS + Tailwind).
+PERN-stack rewrite of the UTYCC official website. Active code lives in `backend/` (Express + PostgreSQL) and `frontend/` (Vite + React + TS + Tailwind).
 
 ## Layout
 - `backend/` — Node ESM Express API. Entry `src/index.js`. Routes in `src/routes/`. Schema `schema.sql`, scripts `scripts/migrate.js` + `scripts/seed.js`.

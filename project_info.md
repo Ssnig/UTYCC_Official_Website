@@ -4,8 +4,7 @@
 Official website of the **University of Technology - Yatanarpon Cyber City (UTYCC)**,
 Myanmar. Public marketing site + student registration system + admin panel.
 
-- **Legacy version**: PHP + MySQL (`registration_db`), multi-page app — kept at repo root for reference.
-- **Current version**: PERN stack — **P**ostgreSQL + **E**xpress + **R**eact + **N**ode.js — in `backend/` and `frontend/`.
+- **Current version**: PERN stack — **P**ostgreSQL + **E**xpress + **R**eact + **N**ode.js — in `backend/` and `frontend/` (legacy PHP/MySQL files were removed after migration; still available in git history).
 
 ## Repository layout
 
@@ -38,7 +37,6 @@ UTYCC_Official_Web/
 │       ├── pages/            # public pages + majors/
 │       ├── register/         # multi-step registration wizard
 │       └── admin/            # admin panel pages + AdminLayout
-├── Img/ CSS/ JS/ Majors/ Rform/ Admin/ partial/   # LEGACY PHP (reference only)
 ├── AGENTS.md  project_info.md  system_design.md  project_log.md  DEFECTS.md
 ```
 
