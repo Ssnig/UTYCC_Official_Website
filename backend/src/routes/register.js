@@ -91,9 +91,11 @@ router.post('/verify-new', verifyLimiter, asyncHandler(async (req, res) => {
     return fail(res, 'Verification failed. Details do not match our records.', 403);
   }
 
+  const preApproved = { ...pre, dob: pre.dob_text };
+  delete preApproved.dob_text;
   const { rows: draft } = await query(
     "INSERT INTO registration_drafts (kind, data) VALUES ('new', $1) RETURNING id",
-    [JSON.stringify({ pre_approved: pre })]
+    [JSON.stringify({ pre_approved: preApproved })]
   );
   ok(res, { draftId: draft[0].id });
 }));

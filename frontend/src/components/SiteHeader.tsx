@@ -45,7 +45,20 @@ function LangSwitcher({ mobile = false }: { mobile?: boolean }) {
 export default function SiteHeader() {
   const { lang } = useLanguage();
   const [menuOpen, setMenuOpen] = useState(false);
+  const [logoClicks, setLogoClicks] = useState(0);
   const location = useLocation();
+
+  // Easter egg: 10 clicks on the logo opens the canvas game (index.php behavior)
+  const onLogoClick = () => {
+    const next = logoClicks + 1;
+    if (next >= 10) {
+      window.dispatchEvent(new CustomEvent('utycc:logo-spam'));
+      setLogoClicks(0);
+    } else {
+      setLogoClicks(next);
+      setTimeout(() => setLogoClicks(c => (c === next ? 0 : c)), 3000);
+    }
+  };
 
   // Close mobile menu on navigation
   const nav = (to: string) => {
@@ -56,7 +69,7 @@ export default function SiteHeader() {
   return (
     <div className="bg-white shadow-md sticky top-0 z-50">
       <nav className="container mx-auto px-6 py-3 flex justify-between items-center">
-        <Link to="/" className="flex items-center space-x-3">
+        <Link to="/" onClick={(e) => { onLogoClick(); }} className="flex items-center space-x-3">
           <div className="p-2 rounded-lg">
             <img src="/Img/logo/utycc_logo_favicon/favicon.ico" alt="UTYCC Logo" />
           </div>
