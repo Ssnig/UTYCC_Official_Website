@@ -160,7 +160,7 @@ export default function VerifyNewPage() {
                 className="w-full bg-indigo-600 text-white font-bold py-3 px-4 rounded-xl hover:bg-indigo-700 transition-transform transform hover:scale-105 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-indigo-500 disabled:opacity-60">
                 {submitting ? 'စစ်ဆေးနေပါသည်...' : 'Verify & Proceed'}
               </button>
-            </div>
+            </form>
           </div>
         </div>
       </main>
