@@ -40,7 +40,10 @@ export const api = {
       body: body instanceof FormData ? body : JSON.stringify(body ?? {}),
     }),
   put: <T = any>(path: string, body?: any) =>
-    request<T>(path, { method: 'PUT', body: JSON.stringify(body ?? {}) }),
+    request<T>(path, {
+      method: 'PUT',
+      body: body instanceof FormData ? body : JSON.stringify(body ?? {}),
+    }),
   delete: <T = any>(path: string, body?: any) =>
     request<T>(path, { method: 'DELETE', body: body ? JSON.stringify(body) : undefined }),
 };
