@@ -52,6 +52,7 @@ export const config = {
   jwtSecret: resolveSecret('JWT_SECRET'),
   jwtExpiresIn: process.env.JWT_EXPIRES_IN || '8h',
   draftTokenSecret: resolveSecret('DRAFT_TOKEN_SECRET'),
+  draftTtlHours: Math.max(1, Math.min(parseInt(process.env.DRAFT_TTL_HOURS || '24', 10) || 24, 168)),
   maxFileSize: parseInt(process.env.MAX_FILE_SIZE || '5242880', 10),
   maxUploadStorageBytes: parseInt(process.env.MAX_UPLOAD_STORAGE_BYTES || String(2 * 1024 * 1024 * 1024), 10),
   uploadDir: process.env.UPLOAD_DIR || fileURLToPath(new URL('../uploads/', import.meta.url)),

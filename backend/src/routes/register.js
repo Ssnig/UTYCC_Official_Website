@@ -1,11 +1,13 @@
 import { Router } from 'express';
 import rateLimit from 'express-rate-limit';
 import { query, withTransaction } from '../db.js';
+import { config } from '../config.js';
 import { ok, fail, asyncHandler, normalize, nrcMatches, MAJORS, ACADEMIC_YEARS, DOCUMENT_FIELDS, NRC_PENDING } from '../utils/helpers.js';
 import {
   photoUpload, documentUpload, receiptUpload, publicPath, deleteUpload,
   validatePhotoFiles, validateDocumentFiles, validateReceiptFiles, checkUploadQuota,
 } from '../middleware/upload.js';
+import { setDraftCookie, clearDraftCookie, verifyDraftCookie } from '../middleware/draftAuth.js';
 import { sendWelcomeEmail } from '../services/email.js';
 
 const router = Router();
@@ -48,8 +50,14 @@ async function getDraft(id) {
 }
 
 const requireActiveDraft = asyncHandler(async (req, res, next) => {
+  res.setHeader('Referrer-Policy', 'no-referrer');
+  res.setHeader('Cache-Control', 'no-store');
   if (!UUID_RE.test(String(req.params.id || ''))) {
     return fail(res, 'Invalid draft ID', 400);
+  }
+  const boundDraftId = verifyDraftCookie(req);
+  if (!boundDraftId || boundDraftId !== req.params.id) {
+    return fail(res, 'Draft session unauthorized or expired. Please verify your details again.', 403);
   }
   const draft = await getDraft(req.params.id);
   if (!draft) return fail(res, 'Draft not found or expired', 404);
@@ -164,9 +172,12 @@ router.post('/verify-new', verifyLimiter, asyncHandler(async (req, res) => {
   const preApproved = { ...pre, dob: pre.dob_text };
   delete preApproved.dob_text;
   const { rows: draft } = await query(
-    "INSERT INTO registration_drafts (kind, data) VALUES ('new', $1) RETURNING id",
-    [JSON.stringify({ pre_approved: preApproved })]
+    `INSERT INTO registration_drafts (kind, data, expires_at)
+     VALUES ('new', $1, CURRENT_TIMESTAMP + ($2::int * INTERVAL '1 hour'))
+     RETURNING id`,
+    [JSON.stringify({ pre_approved: preApproved }), config.draftTtlHours]
   );
+  setDraftCookie(res, draft[0].id);
   ok(res, { draftId: draft[0].id });
 }));
 
@@ -193,13 +204,16 @@ router.post('/verify-returning', verifyLimiter, asyncHandler(async (req, res) =>
   if (!student) return fail(res, 'Verification failed. Student not found.', 403);
 
   const { rows: draft } = await query(
-    "INSERT INTO registration_drafts (kind, data) VALUES ('returning', $1) RETURNING id",
+    `INSERT INTO registration_drafts (kind, data, expires_at)
+     VALUES ('returning', $1, CURRENT_TIMESTAMP + ($2::int * INTERVAL '1 hour'))
+     RETURNING id`,
     [JSON.stringify({
       student_id: student.student_id,
       new_data: { academic_year, major: majorCode, current_seat_no },
       student,
-    })]
+    }), config.draftTtlHours]
   );
+  setDraftCookie(res, draft[0].id);
   ok(res, { draftId: draft[0].id });
 }));
 
@@ -493,6 +507,7 @@ router.post('/draft/:id/submit', requireActiveDraft, asyncHandler(async (req, re
 
     await query("UPDATE registration_drafts SET status='submitted', student_id=$2, updated_at=now() WHERE id=$1",
       [draft.id, result.studentId]);
+    clearDraftCookie(res);
 
     ok(res, { student_id: result.studentId, message: 'Registration submitted successfully' });
   } catch (err) {

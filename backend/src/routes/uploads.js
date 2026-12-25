@@ -1,42 +1,33 @@
 import { Router } from 'express';
 import fs from 'node:fs';
 import path from 'node:path';
-import jwt from 'jsonwebtoken';
 import { query } from '../db.js';
-import { config } from '../config.js';
 import { asyncHandler, fail } from '../utils/helpers.js';
 import { resolveAdminFromRequest } from '../middleware/auth.js';
+import { verifyDraftCookie } from '../middleware/draftAuth.js';
 import { resolveUploadPath, EXT_TO_MIME } from '../middleware/upload.js';
 
 const router = Router();
 
 const PUBLIC_SUBDIRS = new Set(['activities', 'results']);
 const PRIVATE_SUBDIRS = new Set(['photos', 'documents', 'receipts']);
-const DRAFT_COOKIE_NAME = 'utycc_draft';
 
 async function isAuthorizedForDraftFile(req, storedPublicPath) {
-  const token = req.cookies?.[DRAFT_COOKIE_NAME];
-  if (!token || !config.draftTokenSecret) return false;
-  try {
-    const payload = jwt.verify(token, config.draftTokenSecret, { algorithms: ['HS256'] });
-    const draftId = payload?.draftId;
-    if (!draftId) return false;
-    const { rows } = await query(
-      "SELECT files, data FROM registration_drafts WHERE id = $1 AND status = 'in_progress' AND expires_at > now()",
-      [draftId]
-    );
-    if (!rows.length) return false;
-    const files = rows[0].files || {};
-    const data = rows[0].data || {};
-    const allowedPaths = new Set([
-      ...Object.values(files).filter((v) => typeof v === 'string'),
-      ...(typeof data?.student?.photo_url === 'string' ? [data.student.photo_url] : []),
-      ...(typeof data?.personal?.photo_url === 'string' ? [data.personal.photo_url] : []),
-    ]);
-    return allowedPaths.has(storedPublicPath);
-  } catch {
-    return false;
-  }
+  const draftId = verifyDraftCookie(req);
+  if (!draftId) return false;
+  const { rows } = await query(
+    "SELECT files, data FROM registration_drafts WHERE id = $1 AND status = 'in_progress' AND expires_at > now()",
+    [draftId]
+  );
+  if (!rows.length) return false;
+  const files = rows[0].files || {};
+  const data = rows[0].data || {};
+  const allowedPaths = new Set([
+    ...Object.values(files).filter((v) => typeof v === 'string'),
+    ...(typeof data?.student?.photo_url === 'string' ? [data.student.photo_url] : []),
+    ...(typeof data?.personal?.photo_url === 'string' ? [data.personal.photo_url] : []),
+  ]);
+  return allowedPaths.has(storedPublicPath);
 }
 
 router.get('/:subdir/:filename', asyncHandler(async (req, res) => {
