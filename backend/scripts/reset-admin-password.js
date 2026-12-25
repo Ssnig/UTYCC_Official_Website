@@ -3,7 +3,8 @@ import pg from 'pg';
 import bcrypt from 'bcryptjs';
 import 'dotenv/config';
 
-const isProd = process.env.NODE_ENV === 'production';
+const rawNodeEnv = (process.env.NODE_ENV || '').trim();
+const isProd = rawNodeEnv !== 'development' && rawNodeEnv !== 'test';
 if (!process.env.DATABASE_URL) {
   console.error('[reset-admin-password] DATABASE_URL is required');
   process.exit(1);

@@ -2,8 +2,15 @@ import 'dotenv/config';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 
-const nodeEnv = process.env.NODE_ENV || 'development';
-const isProd = nodeEnv === 'production';
+const rawNodeEnv = (process.env.NODE_ENV || '').trim();
+const isDevOrTest = rawNodeEnv === 'development' || rawNodeEnv === 'test';
+// Fail closed: any unset or unrecognized NODE_ENV is treated as production/strict mode.
+const isProd = !isDevOrTest;
+const nodeEnv = rawNodeEnv || 'production';
+
+if (!rawNodeEnv) {
+  console.warn('[config] WARNING: NODE_ENV is not set — defaulting to strict production mode.');
+}
 
 const PLACEHOLDER_RE = /change-me|dev-only|example|default|secret-here/i;
 
@@ -52,7 +59,16 @@ function resolveSameSite() {
 function resolveTrustProxy() {
   const raw = (process.env.TRUST_PROXY || '').trim();
   if (!raw || raw.toLowerCase() === 'false' || raw === '0') return false;
-  if (raw.toLowerCase() === 'true') return true;
+  if (raw.toLowerCase() === 'true') {
+    if (isProd) {
+      throw new Error(
+        '[config] FATAL: TRUST_PROXY=true is disallowed in production because it trusts arbitrary X-Forwarded-For headers. '
+        + 'Use TRUST_PROXY=false, a hop count (e.g. 1), "loopback", or explicit proxy IP/CIDR.'
+      );
+    }
+    console.warn('[config] WARNING: TRUST_PROXY=true trusts arbitrary X-Forwarded-For headers; never use in production.');
+    return true;
+  }
   if (/^\d+$/.test(raw)) return parseInt(raw, 10);
   return raw; // e.g., 'loopback', CIDR, or proxy IP list
 }
