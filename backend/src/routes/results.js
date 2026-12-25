@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { query } from '../db.js';
-import { ok, fail, asyncHandler } from '../utils/helpers.js';
+import { ok, fail, asyncHandler, parsePositiveInt } from '../utils/helpers.js';
 import { requireAdmin } from '../middleware/auth.js';
 import { resultUpload, publicPath, deleteUpload, validateResultFiles, checkUploadQuota } from '../middleware/upload.js';
 
@@ -44,10 +44,12 @@ const MAJORS_SAFE = ['IST', 'CE', 'ECE', 'PRE', 'AME'];
 
 // Update metadata (was mrhandler.php?action=update)
 router.put('/:id', asyncHandler(async (req, res) => {
+  const id = parsePositiveInt(req.params.id);
+  if (!id) return fail(res, 'Invalid result ID', 400);
   const { year, semester, major } = req.body || {};
   const { rows } = await query(
     'UPDATE exam_results SET year=$2, semester=$3, major=$4 WHERE id=$1 RETURNING *',
-    [req.params.id, year, semester, String(major || '').toUpperCase()]
+    [id, year, semester, String(major || '').toUpperCase()]
   );
   if (!rows.length) return fail(res, 'Result not found', 404);
   ok(res, { result: rows[0] });
@@ -55,7 +57,9 @@ router.put('/:id', asyncHandler(async (req, res) => {
 
 // Delete (was mrhandler.php?action=delete)
 router.delete('/:id', asyncHandler(async (req, res) => {
-  const { rows } = await query('DELETE FROM exam_results WHERE id=$1 RETURNING image_path', [req.params.id]);
+  const id = parsePositiveInt(req.params.id);
+  if (!id) return fail(res, 'Invalid result ID', 400);
+  const { rows } = await query('DELETE FROM exam_results WHERE id=$1 RETURNING image_path', [id]);
   if (!rows.length) return fail(res, 'Result not found', 404);
   deleteUpload(rows[0].image_path);
   ok(res, { message: 'Deleted' });

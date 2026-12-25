@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { query } from '../db.js';
-import { ok, fail, asyncHandler } from '../utils/helpers.js';
+import { ok, fail, asyncHandler, parsePositiveInt } from '../utils/helpers.js';
 import { requireAdmin } from '../middleware/auth.js';
 import { activityUpload, publicPath, deleteUpload, validateActivityFiles, checkUploadQuota } from '../middleware/upload.js';
 
@@ -36,7 +36,9 @@ router.post('/', checkUploadQuota, activityUpload.single('image'), validateActiv
 }));
 
 router.delete('/:id', asyncHandler(async (req, res) => {
-  const { rows } = await query('DELETE FROM activities WHERE id=$1 RETURNING image_url', [req.params.id]);
+  const id = parsePositiveInt(req.params.id);
+  if (!id) return fail(res, 'Invalid activity ID', 400);
+  const { rows } = await query('DELETE FROM activities WHERE id=$1 RETURNING image_url', [id]);
   if (!rows.length) return fail(res, 'Not found', 404);
   deleteUpload(rows[0].image_url);
   ok(res, { message: 'Deleted' });

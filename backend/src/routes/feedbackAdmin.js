@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import rateLimit from 'express-rate-limit';
 import { query } from '../db.js';
-import { ok, fail, asyncHandler } from '../utils/helpers.js';
+import { ok, fail, asyncHandler, parsePositiveInt } from '../utils/helpers.js';
 import { requireAdmin } from '../middleware/auth.js';
 import { sendSupportReplyEmail } from '../services/email.js';
 
@@ -25,10 +25,12 @@ router.get('/', asyncHandler(async (req, res) => {
 
 // Reply to feedback — sends email (was support.php + send_email.php)
 router.post('/:id/reply', replyLimiter, asyncHandler(async (req, res) => {
+  const id = parsePositiveInt(req.params.id);
+  if (!id) return fail(res, 'Invalid feedback ID', 400);
   const { reply_message, email_subject } = req.body || {};
   if (!reply_message?.trim()) return fail(res, 'Reply message is required', 422);
 
-  const { rows } = await query('SELECT * FROM feedback WHERE feedback_id=$1', [req.params.id]);
+  const { rows } = await query('SELECT * FROM feedback WHERE feedback_id=$1', [id]);
   const fb = rows[0];
   if (!fb) return fail(res, 'Feedback not found', 404);
 
@@ -42,7 +44,9 @@ router.post('/:id/reply', replyLimiter, asyncHandler(async (req, res) => {
 }));
 
 router.delete('/:id', asyncHandler(async (req, res) => {
-  const { rowCount } = await query('DELETE FROM feedback WHERE feedback_id=$1', [req.params.id]);
+  const id = parsePositiveInt(req.params.id);
+  if (!id) return fail(res, 'Invalid feedback ID', 400);
+  const { rowCount } = await query('DELETE FROM feedback WHERE feedback_id=$1', [id]);
   if (!rowCount) return fail(res, 'Not found', 404);
   ok(res, { message: 'Deleted' });
 }));

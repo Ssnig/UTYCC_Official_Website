@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import bcrypt from 'bcryptjs';
 import { query } from '../db.js';
-import { ok, fail, asyncHandler } from '../utils/helpers.js';
+import { ok, fail, asyncHandler, parsePositiveInt } from '../utils/helpers.js';
 import { requireAdmin, requireSuperAdmin, bumpAdminTokenVersion } from '../middleware/auth.js';
 
 const router = Router();
@@ -59,8 +59,8 @@ router.post('/admins', requireSuperAdmin, asyncHandler(async (req, res) => {
 }));
 
 router.put('/admins/:id/role', requireSuperAdmin, asyncHandler(async (req, res) => {
-  const id = parseInt(req.params.id, 10);
-  if (!Number.isInteger(id) || id <= 0) return fail(res, 'Invalid admin ID', 400);
+  const id = parsePositiveInt(req.params.id);
+  if (!id) return fail(res, 'Invalid admin ID', 400);
   if (id === req.admin.id) return fail(res, 'You cannot change your own super-admin role', 400);
 
   const isSuper = Boolean(req.body?.is_super_admin);
@@ -77,7 +77,8 @@ router.put('/admins/:id/role', requireSuperAdmin, asyncHandler(async (req, res) 
 }));
 
 router.delete('/admins/:id', requireSuperAdmin, asyncHandler(async (req, res) => {
-  const id = parseInt(req.params.id, 10);
+  const id = parsePositiveInt(req.params.id);
+  if (!id) return fail(res, 'Invalid admin ID', 400);
   if (id === req.admin.id) return fail(res, 'You cannot delete your own account', 400);
 
   const { rows } = await query('SELECT COUNT(*)::int AS c FROM admins');

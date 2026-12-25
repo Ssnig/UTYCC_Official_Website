@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { query, withTransaction } from '../db.js';
-import { ok, fail, asyncHandler, DOCUMENT_FIELDS } from '../utils/helpers.js';
+import { ok, fail, asyncHandler, DOCUMENT_FIELDS, parsePositiveInt, parseBoundedInt } from '../utils/helpers.js';
 import { requireAdmin } from '../middleware/auth.js';
 import { photoUpload, publicPath, deleteUpload, validatePhotoFiles, checkUploadQuota } from '../middleware/upload.js';
 import { sendWelcomeEmail, sendRejectionEmail } from '../services/email.js';
@@ -43,8 +43,9 @@ router.get('/', asyncHandler(async (req, res) => {
       OR s.student_email ILIKE $${params.length})`);
   }
   const where = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
-  const lim = Math.min(parseInt(limit, 10) || 20, 200);
-  const off = (Math.max(parseInt(page, 10) || 1, 1) - 1) * lim;
+  const lim = parseBoundedInt(limit, 20, 1, 200);
+  const pgNum = parseBoundedInt(page, 1, 1, 100000);
+  const off = (pgNum - 1) * lim;
 
   const [countRes, rowsRes] = await Promise.all([
     query(`SELECT COUNT(*)::int AS total FROM students s ${where}`, params),
@@ -55,13 +56,14 @@ router.get('/', asyncHandler(async (req, res) => {
   ok(res, {
     students: rowsRes.rows.map(studentDto),
     total: countRes.rows[0].total,
-    page: parseInt(page, 10) || 1,
+    page: pgNum,
     limit: lim,
   });
 }));
 
 router.get('/:id', asyncHandler(async (req, res) => {
-  const id = parseInt(req.params.id, 10);
+  const id = parsePositiveInt(req.params.id);
+  if (!id) return fail(res, 'Invalid student ID', 400);
   const [student, prefs] = await Promise.all([
     query(`${STUDENT_SELECT} WHERE s.student_id = $1`, [id]),
     query('SELECT preference_order, major_code FROM preferences WHERE student_id = $1 ORDER BY preference_order', [id]),
@@ -101,9 +103,13 @@ router.post('/', checkUploadQuota, photoUpload.single('student_photo'), validate
 
 // Update student (was api.php?action=update)
 router.put('/:id', checkUploadQuota, photoUpload.single('student_photo'), validatePhotoFiles, asyncHandler(async (req, res) => {
-  const id = parseInt(req.params.id, 10);
-  const b = req.body || {};
+  const id = parsePositiveInt(req.params.id);
   const photo = req.file ? publicPath(req.file, 'photos') : null;
+  if (!id) {
+    if (photo) deleteUpload(photo);
+    return fail(res, 'Invalid student ID', 400);
+  }
+  const b = req.body || {};
   let oldPhotoToDelete = null;
 
   const result = await withTransaction(async (client) => {

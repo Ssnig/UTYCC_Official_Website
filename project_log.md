@@ -39,3 +39,22 @@
 - Moved legacy runtime uploads into `backend/uploads/`: `uploads_activity/` (32) → `activities/`, `uploadResults/` (75) → `results/`, `payment_receipt/` (2) → `receipts/`, `uploads/` (9) → `photos/`.
 - Removed legacy PHP/HTML/CSS/JS/Backup directories and scratch files (`verify_about.py`, `fix_about.py`, `tmp_lang_lines.txt`, `.DS_Store`) from repo root.
 - Updated `AGENTS.md` and `project_info.md` to reflect the PERN-only layout.
+
+## 2026-12-25 — Security Audit Remediation (branch `rock-security`)
+- **Uploads & XSS (#1, #2, #6, #7)**:
+  - Fixed `deleteUpload()` subdir path resolution & path-traversal checks.
+  - Added magic-byte verification (`file-type`), blocked executable extensions (`.html`, `.svg`, `.js`, `.xml`, etc.), mapped verified MIME types to server-owned extensions, added `X-Content-Type-Options: nosniff`, sandboxed CSP, `Content-Disposition: attachment` for non-images, and added SPA CSP + SRI + security headers.
+  - Replaced public `express.static('/uploads')` with authenticated streaming route (`backend/src/routes/uploads.js`): PII (`photos`, `documents`, `receipts`) requires admin auth or cookie-bound draft ownership; public media (`activities`, `results`) remains readable with safe headers.
+  - Prevented upload DoS: validate draft existence/ownership before multer, added per-preset multer limits (`files`, `fields`, `fieldSize`, `maxCount: 1`), upload storage quota, draft rate limits, replaced-file deletion, and hourly expired-draft cleanup.
+- **Auth, CSRF & Sessions (#3, #4, #5, #11, #12)**:
+  - Enforced production fail-fast for `JWT_SECRET`, `DRAFT_TOKEN_SECRET`, and `DATABASE_URL`; pinned JWT `HS256`; verified `super_admins` from DB per request; added `admins.token_version` for immediate session revocation on logout, password change, or role change.
+  - Removed hardcoded `admin123` seed password (env-configured or random dev password; sample seed data gated to non-production) and added `POST /api/admin/auth/change-password` + Admin Settings UI.
+  - Mitigated CSRF with `SameSite=Lax` default, double-submit `utycc_csrf` / `X-CSRF-Token` middleware, Origin/Referer checks, and removing `express.urlencoded` parsing.
+  - Made `trust proxy` configurable (`TRUST_PROXY`, default `false`), added per-account login rate limiting, matched `clearAuthCookie` attributes, and shortened default `JWT_EXPIRES_IN` to `2h`.
+- **Verification, Drafts, Email & Input Hardening (#8, #9, #10, Low)**:
+  - Bound drafts to signed `httpOnly` `utycc_draft` cookie (`DRAFT_TOKEN_SECRET`) and shortened default TTL from 7 days to 24h.
+  - Strengthened returning-student verification with DOB + 6-digit email OTP (`returning_verification_otps` table), per-student rate limiting, and minimal draft PII exposure.
+  - HTML-escaped all interpolated values in outbound emails with plain-text fallbacks and header sanitization.
+  - Validated pagination bounds (`limit` 1..200, `page` >= 1) and positive integer / UUID path params across all routes.
+- **DB Migration Notes (`backend/schema.sql`)**:
+  - Re-run `cd backend && npm run db:migrate` (all changes are idempotent): adds `admins.token_version INTEGER NOT NULL DEFAULT 1`, updates `registration_drafts.expires_at` default to 24 hours, and creates `returning_verification_otps`.
