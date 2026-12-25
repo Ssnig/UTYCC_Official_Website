@@ -5,13 +5,14 @@ import cors from 'cors';
 import cookieParser from 'cookie-parser';
 import path from 'node:path';
 import fs from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { config } from './config.js';
-import { query } from './db.js';
-import { verifyAdminFromRequest, getDraftCookie } from './middleware/auth.js';
-import { deleteUpload } from './middleware/upload.js';
+import { enforceLegacyAdminGuard } from './utils/adminGuard.js';
+import { ensureCsrfCookie, requireCsrfProtection } from './middleware/csrf.js';
+import uploadsRoutes from './routes/uploads.js';
 
 import siteRoutes from './routes/site.js';
-import registerRoutes from './routes/register.js';
+import registerRoutes, { startDraftCleanupScheduler } from './routes/register.js';
 import feedbackRoutes from './routes/feedback.js';
 import adminAuthRoutes from './routes/adminAuth.js';
 import studentsRoutes from './routes/students.js';
@@ -23,112 +24,93 @@ import activitiesAdminRoutes from './routes/activitiesAdmin.js';
 import settingsRoutes from './routes/settings.js';
 import changesRoutes from './routes/changes.js';
 
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const app = express();
 
-app.set('trust proxy', 1);
+app.set('trust proxy', config.trustProxy);
 app.use(helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' } }));
 app.use(cors({
   origin: config.corsOrigins,
   credentials: true,
 }));
 app.use(express.json({ limit: '1mb' }));
-app.use(express.urlencoded({ extended: true, limit: '1mb' }));
 app.use(cookieParser());
 
-// Upload directories
+// Uploaded files served through authorized streaming route (no direct static PII exposure)
 const uploadRoot = config.uploadDir;
 fs.mkdirSync(uploadRoot, { recursive: true });
 for (const sub of ['photos', 'documents', 'receipts', 'results', 'activities']) {
   fs.mkdirSync(path.join(uploadRoot, sub), { recursive: true });
 }
-
-// Public upload buckets (exam results and campus activities)
-const publicStaticOpts = {
-  maxAge: '7d',
-  fallthrough: false,
-  setHeaders: (res) => {
-    res.setHeader('X-Content-Type-Options', 'nosniff');
-  },
-};
-app.use('/uploads/results', express.static(path.join(uploadRoot, 'results'), publicStaticOpts));
-app.use('/uploads/activities', express.static(path.join(uploadRoot, 'activities'), publicStaticOpts));
-
-// Private upload buckets (student PII: photos, documents, receipts)
-// Accessible only to authenticated admins OR the owner of an active registration draft cookie
-function requirePrivateFileAccess(bucket) {
-  return async (req, res, next) => {
-    try {
-      const rawRel = decodeURIComponent(req.path || '');
-      const fileName = path.basename(rawRel);
-      if (!fileName || rawRel !== `/${fileName}` || rawRel.includes('..')) {
-        return res.status(400).json({ success: false, error: 'Invalid file path' });
-      }
-      const expectedPath = `/uploads/${bucket}/${fileName}`;
-
-      // 1) Admin access
-      const admin = await verifyAdminFromRequest(req);
-      if (admin) return next();
-
-      // 2) Draft owner access via httpOnly cookie
-      const draftId = getDraftCookie(req);
-      if (draftId) {
-        const { rows } = await query(
-          "SELECT data, files FROM registration_drafts WHERE id = $1 AND status = 'in_progress' AND expires_at > now()",
-          [draftId]
-        );
-        if (rows.length) {
-          const allowed = new Set([
-            ...Object.values(rows[0].files || {}),
-            rows[0].data?.student?.photo_url,
-          ].filter(Boolean));
-          if (allowed.has(expectedPath)) return next();
-        }
-      }
-
-      return res.status(401).json({ success: false, error: 'Authentication required' });
-    } catch {
-      return res.status(400).json({ success: false, error: 'Invalid file path' });
-    }
-  };
-}
-
-const privateStaticOpts = {
-  maxAge: 0,
-  etag: false,
-  fallthrough: false,
-  setHeaders: (res) => {
-    res.setHeader('X-Content-Type-Options', 'nosniff');
-    res.setHeader('Cache-Control', 'private, no-store');
-  },
-};
-for (const bucket of ['photos', 'documents', 'receipts']) {
-  app.use(
-    `/uploads/${bucket}`,
-    requirePrivateFileAccess(bucket),
-    express.static(path.join(uploadRoot, bucket), privateStaticOpts)
-  );
-}
-
-// Block any other direct access under /uploads
-app.use('/uploads', (_req, res) => res.status(404).json({ success: false, error: 'Not found' }));
+app.use('/uploads', uploadsRoutes);
+app.use('/api/uploads', uploadsRoutes);
 
 app.get('/api/health', (_req, res) => res.json({ status: 'ok', time: new Date().toISOString() }));
+app.get('/api/csrf-token', (req, res) => {
+  const csrfToken = ensureCsrfCookie(req, res);
+  res.json({ success: true, csrfToken });
+});
 
 app.use('/api', siteRoutes);
-app.use('/api/register', registerRoutes);
+app.use('/api/register', requireCsrfProtection, registerRoutes);
 app.use('/api/feedback', feedbackRoutes);
 app.use('/api/admin/auth', adminAuthRoutes);
-app.use('/api/admin/students', studentsRoutes);
-app.use('/api/admin/results', resultsRoutes);
-app.use('/api/admin/stats', statsRoutes);
-app.use('/api/admin/pre-approved', preapprovedRoutes);
-app.use('/api/admin/feedback', feedbackAdminRoutes);
-app.use('/api/admin/activities', activitiesAdminRoutes);
-app.use('/api/admin/settings', settingsRoutes);
-app.use('/api/admin/changes', changesRoutes);
+app.use('/api/admin/students', requireCsrfProtection, studentsRoutes);
+app.use('/api/admin/results', requireCsrfProtection, resultsRoutes);
+app.use('/api/admin/stats', requireCsrfProtection, statsRoutes);
+app.use('/api/admin/pre-approved', requireCsrfProtection, preapprovedRoutes);
+app.use('/api/admin/feedback', requireCsrfProtection, feedbackAdminRoutes);
+app.use('/api/admin/activities', requireCsrfProtection, activitiesAdminRoutes);
+app.use('/api/admin/settings', requireCsrfProtection, settingsRoutes);
+app.use('/api/admin/changes', requireCsrfProtection, changesRoutes);
 
 // 404 for unknown API routes
 app.use('/api', (_req, res) => res.status(404).json({ success: false, error: 'Not found' }));
+
+// Optional production SPA serving with strict HTTP security headers (SERVE_FRONTEND=true)
+if (config.serveFrontend) {
+  const spaIndex = path.join(config.frontendDistDir, 'index.html');
+  if (fs.existsSync(spaIndex)) {
+    const spaCsp = [
+      "default-src 'self'",
+      "script-src 'self'",
+      "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://cdnjs.cloudflare.com",
+      "font-src 'self' data: https://fonts.gstatic.com https://cdnjs.cloudflare.com",
+      "img-src 'self' data: blob: https://flagcdn.com https://placehold.co",
+      "connect-src 'self'",
+      "object-src 'none'",
+      "base-uri 'self'",
+      "form-action 'self'",
+      "frame-ancestors 'none'",
+    ].join('; ');
+
+    const applySpaSecurityHeaders = (res) => {
+      res.setHeader('Content-Security-Policy', spaCsp);
+      res.setHeader('X-Frame-Options', 'DENY');
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+      res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+      if (config.isProd) {
+        res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+      }
+    };
+
+    app.use(express.static(config.frontendDistDir, {
+      index: false,
+      maxAge: '7d',
+      setHeaders: (res) => applySpaSecurityHeaders(res),
+    }));
+
+    app.get('*', (req, res, next) => {
+      if (req.path.startsWith('/api') || req.path.startsWith('/uploads')) return next();
+      applySpaSecurityHeaders(res);
+      res.setHeader('Cache-Control', 'no-cache');
+      res.sendFile(spaIndex);
+    });
+  } else {
+    console.warn(`[backend] SERVE_FRONTEND=true but ${spaIndex} does not exist. Run "cd frontend && npm run build".`);
+  }
+}
 
 // Central error handler — never leak internals
 app.use((err, _req, res, _next) => {
@@ -143,38 +125,17 @@ app.use((err, _req, res, _next) => {
     return res.status(404).json({ success: false, error: 'Not found' });
   }
   if (err?.code === '22P02') {
-    return res.status(400).json({ success: false, error: 'Invalid input format' });
+    return res.status(400).json({ success: false, error: 'Invalid input syntax' });
   }
   console.error('[error]', err);
   res.status(500).json({ success: false, error: 'Internal server error' });
 });
 
-// Periodic cleanup for expired registration drafts (and their files) + old change_log rows
-async function runCleanup() {
-  try {
-    const { rows: expired } = await query(
-      "DELETE FROM registration_drafts WHERE status = 'in_progress' AND expires_at <= now() RETURNING files"
-    );
-    for (const row of expired) {
-      for (const p of Object.values(row.files || {})) {
-        deleteUpload(p);
-      }
-    }
-    const { rowCount: prunedLogs } = await query(
-      "DELETE FROM change_log WHERE created_at < now() - INTERVAL '30 days'"
-    );
-    if (expired.length || prunedLogs) {
-      console.log(`[cleanup] removed ${expired.length} expired draft(s) and ${prunedLogs} old change_log row(s)`);
-    }
-  } catch (err) {
-    console.error('[cleanup] failed:', err.message);
-  }
-}
-
-const cleanupInterval = setInterval(runCleanup, 60 * 60 * 1000);
-cleanupInterval.unref();
-
 app.listen(config.port, () => {
   console.log(`[backend] UTYCC API listening on http://localhost:${config.port}`);
   console.log(`[backend] env: ${config.nodeEnv} | uploads: ${uploadRoot}`);
+  startDraftCleanupScheduler();
+  enforceLegacyAdminGuard().catch((err) => {
+    console.error('[security] Legacy admin check failed:', err.message);
+  });
 });

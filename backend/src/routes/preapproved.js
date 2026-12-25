@@ -1,11 +1,10 @@
 import { Router } from 'express';
 import { query } from '../db.js';
-import { ok, fail, asyncHandler } from '../utils/helpers.js';
-import { parsePositiveIntId, validateBody, preApprovedSchema } from '../utils/validate.js';
-import { requireAdmin, requireTrustedOrigin } from '../middleware/auth.js';
+import { ok, fail, asyncHandler, parsePositiveInt } from '../utils/helpers.js';
+import { validateBody, preApprovedSchema } from '../utils/validate.js';
+import { requireAdmin } from '../middleware/auth.js';
 
 const router = Router();
-router.use(requireTrustedOrigin);
 router.use(requireAdmin);
 
 router.get('/', asyncHandler(async (req, res) => {
@@ -44,7 +43,7 @@ router.post('/', validateBody(preApprovedSchema), asyncHandler(async (req, res) 
 }));
 
 router.put('/:id', validateBody(preApprovedSchema), asyncHandler(async (req, res) => {
-  const id = parsePositiveIntId(req.params.id);
+  const id = parsePositiveInt(req.params.id);
   if (!id) return fail(res, 'Invalid ID', 400);
 
   const { sequence_no, seat_no, student_name_mm, nrc, dob, is_applying } = req.body;
@@ -64,7 +63,7 @@ router.put('/:id', validateBody(preApprovedSchema), asyncHandler(async (req, res
 }));
 
 router.delete('/:id', asyncHandler(async (req, res) => {
-  const id = parsePositiveIntId(req.params.id);
+  const id = parsePositiveInt(req.params.id);
   if (!id) return fail(res, 'Invalid ID', 400);
 
   const { rowCount } = await query('DELETE FROM pre_approved_students WHERE id=$1', [id]);

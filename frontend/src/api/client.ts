@@ -12,13 +12,47 @@ export class ApiError extends Error {
   }
 }
 
+const MUTATING_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
+
+function readCookie(name: string): string | null {
+  if (typeof document === 'undefined') return null;
+  const prefix = `${name}=`;
+  for (const part of document.cookie.split(';')) {
+    const trimmed = part.trim();
+    if (trimmed.startsWith(prefix)) {
+      return decodeURIComponent(trimmed.slice(prefix.length));
+    }
+  }
+  return null;
+}
+
+async function ensureCsrfToken(): Promise<string | null> {
+  const existing = readCookie('utycc_csrf');
+  if (existing) return existing;
+  try {
+    const res = await fetch(`${BASE}/csrf-token`, { credentials: 'include' });
+    const data = await res.json();
+    return data?.csrfToken ?? readCookie('utycc_csrf');
+  } catch {
+    return null;
+  }
+}
+
 async function request<T = any>(path: string, options: RequestInit = {}): Promise<T> {
   const isForm = options.body instanceof FormData;
+  const method = (options.method || 'GET').toUpperCase();
+  const csrfHeaders: Record<string, string> = {};
+  if (MUTATING_METHODS.has(method)) {
+    const token = await ensureCsrfToken();
+    if (token) csrfHeaders['X-CSRF-Token'] = token;
+  }
+
   const res = await fetch(`${BASE}${path}`, {
     credentials: 'include',
     ...options,
     headers: {
       ...(isForm ? {} : { 'Content-Type': 'application/json' }),
+      ...csrfHeaders,
       ...(options.headers || {}),
     },
   });
@@ -67,6 +101,8 @@ export const siteApi = {
 export const registerApi = {
   verifyNew: (data: any) => api.post('/register/verify-new', data),
   verifyReturning: (data: any) => api.post('/register/verify-returning', data),
+  confirmReturningOtp: (data: { challengeId: string; otp: string }) =>
+    api.post('/register/verify-returning/confirm', data),
   getDraft: (id: string) => api.get(`/register/draft/${id}`),
   savePersonal: (id: string, formData: FormData) => api.post(`/register/draft/${id}/personal`, formData),
   savePreferences: (id: string, prefs: Record<string, string>) => api.post(`/register/draft/${id}/preferences`, prefs),
@@ -83,8 +119,8 @@ export const adminApi = {
   login: (username: string, password: string) => api.post('/admin/auth/login', { username, password }),
   logout: () => api.post('/admin/auth/logout'),
   me: () => api.get('/admin/auth/me'),
-  changePassword: (currentPassword: string, newPassword: string) =>
-    api.post('/admin/auth/change-password', { currentPassword, newPassword }),
+  changePassword: (data: { currentPassword: string; newPassword: string }) =>
+    api.post('/admin/auth/change-password', data),
   students: (params: Record<string, string>) => {
     const qs = new URLSearchParams(params).toString();
     return api.get(`/admin/students${qs ? `?${qs}` : ''}`);

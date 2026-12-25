@@ -390,6 +390,22 @@ html.dark .admin-status.error { background: rgba(127, 29, 29, 0.5); color: #fca5
   display: flex; align-items: center; justify-content: center;
   background-color: #f0f4f8;
   font-family: 'Inter', sans-serif;
+  color-scheme: light;
+  /* Lock light theme tokens inside the light login card even when html.dark is active */
+  --adm-bg: 220 20% 98%;
+  --adm-fg: 222 47% 11%;
+  --adm-muted: 214 32% 91%;
+  --adm-muted-foreground: 215 17% 47%;
+  --adm-border: 214 32% 85%;
+  --adm-ring: 220 83% 58%;
+}
+.admin-login .admin-field input {
+  background-color: #ffffff;
+  color: #0f172a;
+  border-color: #cbd5e1;
+}
+.admin-login .admin-field input::placeholder {
+  color: #94a3b8;
 }
 .admin-login .login-card {
   display: flex; width: 100%; max-width: 960px; margin: 1.5rem;

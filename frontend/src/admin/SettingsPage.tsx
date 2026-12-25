@@ -22,6 +22,12 @@ export default function SettingsPage() {
   const [loadingSettings, setLoadingSettings] = useState(true);
   const [savingSettings, setSavingSettings] = useState(false);
 
+  // Password change (all authenticated admins)
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [nextPassword, setNextPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [changingPassword, setChangingPassword] = useState(false);
+
   // Admin accounts (super admin only)
   const [adminsList, setAdminsList] = useState<AdminAccount[]>([]);
   const [loadingAdmins, setLoadingAdmins] = useState(false);
@@ -86,6 +92,30 @@ export default function SettingsPage() {
       showToast(err instanceof ApiError ? err.message : 'Failed to save settings', 'error');
     } finally {
       setSavingSettings(false);
+    }
+  };
+
+  const handleChangePassword = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!currentPassword || nextPassword.length < 8) {
+      showToast('Enter your current password and a new password of at least 8 characters.', 'warning');
+      return;
+    }
+    if (nextPassword !== confirmPassword) {
+      showToast('New password and confirmation do not match.', 'warning');
+      return;
+    }
+    setChangingPassword(true);
+    try {
+      await adminApi.changePassword({ currentPassword, newPassword: nextPassword });
+      showToast('Password updated. Other sessions have been signed out.', 'success');
+      setCurrentPassword('');
+      setNextPassword('');
+      setConfirmPassword('');
+    } catch (err) {
+      showToast(err instanceof ApiError ? err.message : 'Failed to change password', 'error');
+    } finally {
+      setChangingPassword(false);
     }
   };
 
@@ -178,6 +208,49 @@ export default function SettingsPage() {
             </div>
           </form>
         )}
+      </div>
+
+      <div className="card">
+        <h3><span className="icon">{Icons.user}</span> Change Password</h3>
+        <p className="card-description">Update your admin password. Changing your password immediately revokes all other active sessions.</p>
+        <form onSubmit={handleChangePassword} style={{ display: 'grid', gap: 14 }}>
+          <Field label="Current Password *">
+            <input
+              type="password"
+              autoComplete="current-password"
+              value={currentPassword}
+              onChange={(e) => setCurrentPassword(e.target.value)}
+              required
+            />
+          </Field>
+          <Field label="New Password (min 8 chars) *">
+            <input
+              type="password"
+              autoComplete="new-password"
+              minLength={8}
+              value={nextPassword}
+              onChange={(e) => setNextPassword(e.target.value)}
+              placeholder="Minimum 8 characters"
+              required
+            />
+          </Field>
+          <Field label="Confirm New Password *">
+            <input
+              type="password"
+              autoComplete="new-password"
+              minLength={8}
+              value={confirmPassword}
+              onChange={(e) => setConfirmPassword(e.target.value)}
+              placeholder="Re-enter new password"
+              required
+            />
+          </Field>
+          <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+            <button type="submit" className="btn primary" disabled={changingPassword}>
+              {changingPassword ? 'Updating…' : 'Update Password'}
+            </button>
+          </div>
+        </form>
       </div>
 
       {admin.isSuperAdmin && (

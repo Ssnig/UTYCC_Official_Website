@@ -1,15 +1,14 @@
 import { Router } from 'express';
 import { query } from '../db.js';
-import { ok, fail, asyncHandler } from '../utils/helpers.js';
-import { parsePositiveIntId, validateBody, examResultMetaSchema } from '../utils/validate.js';
-import { requireAdmin, requireTrustedOrigin } from '../middleware/auth.js';
+import { ok, fail, asyncHandler, parsePositiveInt } from '../utils/helpers.js';
+import { validateBody, examResultMetaSchema } from '../utils/validate.js';
+import { requireAdmin } from '../middleware/auth.js';
 import {
   resultUpload, publicPath, deleteUpload,
-  verifyUploadedFiles, cleanupUploadedFiles, IMAGE_MIMES,
+  validateResultFiles, checkUploadQuota, cleanupUploadedFiles,
 } from '../middleware/upload.js';
 
 const router = Router();
-router.use(requireTrustedOrigin);
 router.use(requireAdmin);
 
 // List exam results (filters: year, semester, major)
@@ -27,35 +26,41 @@ router.get('/', asyncHandler(async (req, res) => {
 }));
 
 // Upload one or more result images
-router.post('/', resultUpload.array('result_image', 20), verifyUploadedFiles(IMAGE_MIMES), asyncHandler(async (req, res) => {
-  const parsed = examResultMetaSchema.safeParse(req.body ?? {});
-  if (!parsed.success) {
-    await cleanupUploadedFiles(req);
-    return fail(res, parsed.error.issues[0]?.message || 'year, semester and major are required', 422);
-  }
-  const files = req.files || [];
-  if (!files.length) return fail(res, 'No files uploaded', 422);
-
-  const { year, semester, major } = parsed.data;
-  try {
-    const inserted = [];
-    for (const f of files) {
-      const { rows } = await query(
-        'INSERT INTO exam_results (year, semester, major, image_path) VALUES ($1,$2,$3,$4) RETURNING *',
-        [year, semester, major, publicPath(f, 'results')]
-      );
-      inserted.push(rows[0]);
+router.post(
+  '/',
+  checkUploadQuota,
+  resultUpload.array('result_image', 20),
+  validateResultFiles,
+  asyncHandler(async (req, res) => {
+    const parsed = examResultMetaSchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      await cleanupUploadedFiles(req);
+      return fail(res, parsed.error.issues[0]?.message || 'year, semester and major are required', 422);
     }
-    ok(res, { results: inserted }, 201);
-  } catch (err) {
-    await cleanupUploadedFiles(req);
-    throw err;
-  }
-}));
+    const files = req.files || [];
+    if (!files.length) return fail(res, 'No files uploaded', 422);
+
+    const { year, semester, major } = parsed.data;
+    try {
+      const inserted = [];
+      for (const f of files) {
+        const { rows } = await query(
+          'INSERT INTO exam_results (year, semester, major, image_path) VALUES ($1,$2,$3,$4) RETURNING *',
+          [year, semester, major, publicPath(f, 'results')]
+        );
+        inserted.push(rows[0]);
+      }
+      ok(res, { results: inserted }, 201);
+    } catch (err) {
+      await cleanupUploadedFiles(req);
+      throw err;
+    }
+  })
+);
 
 // Update metadata
 router.put('/:id', validateBody(examResultMetaSchema), asyncHandler(async (req, res) => {
-  const id = parsePositiveIntId(req.params.id);
+  const id = parsePositiveInt(req.params.id);
   if (!id) return fail(res, 'Invalid result ID', 400);
 
   const { year, semester, major } = req.body;
@@ -69,7 +74,7 @@ router.put('/:id', validateBody(examResultMetaSchema), asyncHandler(async (req, 
 
 // Delete
 router.delete('/:id', asyncHandler(async (req, res) => {
-  const id = parsePositiveIntId(req.params.id);
+  const id = parsePositiveInt(req.params.id);
   if (!id) return fail(res, 'Invalid result ID', 400);
 
   const { rows } = await query('DELETE FROM exam_results WHERE id=$1 RETURNING image_path', [id]);

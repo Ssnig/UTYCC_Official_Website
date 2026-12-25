@@ -66,3 +66,35 @@ export function nrcMatches(input, stored) {
   // The "application pending" sentinel must match exactly
   return input === NRC_PENDING && stored === NRC_PENDING;
 }
+
+const POS_INT_RE = /^[1-9]\d*$/;
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export function parsePositiveInt(val) {
+  const s = String(val ?? '').trim();
+  if (!POS_INT_RE.test(s)) return null;
+  const n = Number(s);
+  return Number.isSafeInteger(n) && n > 0 && n <= 2147483647 ? n : null;
+}
+
+export function parseBoundedInt(val, defaultVal, min, max) {
+  const n = parseInt(String(val ?? ''), 10);
+  if (!Number.isFinite(n)) return defaultVal;
+  return Math.min(Math.max(n, min), max);
+}
+
+export function isValidUuid(val) {
+  return UUID_RE.test(String(val ?? '').trim());
+}
+
+export function parsePositiveIntArray(val, maxItems = 200) {
+  if (!Array.isArray(val) || val.length === 0 || val.length > maxItems) return null;
+  const parsed = [];
+  for (const item of val) {
+    if (typeof item !== 'number' && typeof item !== 'string') return null;
+    const id = parsePositiveInt(item);
+    if (!id) return null;
+    parsed.push(id);
+  }
+  return [...new Set(parsed)];
+}

@@ -131,11 +131,14 @@ CREATE TABLE IF NOT EXISTS stats_settings (
 );
 
 CREATE TABLE IF NOT EXISTS admins (
-    id          SERIAL PRIMARY KEY,
-    admin_user  VARCHAR(50) UNIQUE NOT NULL,
-    password    VARCHAR(255) NOT NULL,          -- bcrypt hash
-    created_at  TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    id            SERIAL PRIMARY KEY,
+    admin_user    VARCHAR(50) UNIQUE NOT NULL,
+    password      VARCHAR(255) NOT NULL,          -- bcrypt hash
+    token_version INTEGER NOT NULL DEFAULT 1,
+    created_at    TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
+
+ALTER TABLE admins ADD COLUMN IF NOT EXISTS token_version INTEGER NOT NULL DEFAULT 1;
 
 CREATE TABLE IF NOT EXISTS super_admins (
     super_admin_id INTEGER PRIMARY KEY REFERENCES admins(id) ON DELETE CASCADE
@@ -150,7 +153,7 @@ CREATE TABLE IF NOT EXISTS registration_drafts (
     status       VARCHAR(20) NOT NULL DEFAULT 'in_progress'
                  CHECK (status IN ('in_progress','submitted','expired')),
     student_id   INTEGER REFERENCES students(student_id) ON DELETE SET NULL,
-    expires_at   TIMESTAMPTZ NOT NULL DEFAULT (now() + INTERVAL '7 days'),
+    expires_at   TIMESTAMPTZ NOT NULL DEFAULT (now() + INTERVAL '24 hours'),
     created_at   TIMESTAMPTZ DEFAULT now(),
     updated_at   TIMESTAMPTZ DEFAULT now()
 );
@@ -160,7 +163,7 @@ ALTER TABLE students ADD COLUMN IF NOT EXISTS hostel_photo_url TEXT;
 ALTER TABLE students ALTER COLUMN updated_at TYPE TIMESTAMPTZ USING updated_at AT TIME ZONE 'UTC';
 ALTER TABLE students ALTER COLUMN updated_at SET DEFAULT now();
 ALTER TABLE registration_drafts ALTER COLUMN expires_at TYPE TIMESTAMPTZ USING expires_at AT TIME ZONE 'UTC';
-ALTER TABLE registration_drafts ALTER COLUMN expires_at SET DEFAULT (now() + INTERVAL '7 days');
+ALTER TABLE registration_drafts ALTER COLUMN expires_at SET DEFAULT (now() + INTERVAL '24 hours');
 ALTER TABLE registration_drafts ALTER COLUMN created_at TYPE TIMESTAMPTZ USING created_at AT TIME ZONE 'UTC';
 ALTER TABLE registration_drafts ALTER COLUMN created_at SET DEFAULT now();
 ALTER TABLE registration_drafts ALTER COLUMN updated_at TYPE TIMESTAMPTZ USING updated_at AT TIME ZONE 'UTC';
@@ -181,6 +184,19 @@ CREATE INDEX IF NOT EXISTS idx_students_nrc ON students(student_nrc);
 CREATE INDEX IF NOT EXISTS idx_preferences_student ON preferences(student_id);
 CREATE INDEX IF NOT EXISTS idx_exam_results_filters ON exam_results(year, semester, major);
 CREATE INDEX IF NOT EXISTS idx_drafts_status ON registration_drafts(status);
+
+-- Returning-student email OTP challenges (2FA for returning verification)
+CREATE TABLE IF NOT EXISTS returning_verification_otps (
+    id          UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    student_id  INTEGER NOT NULL REFERENCES students(student_id) ON DELETE CASCADE,
+    code_hash   VARCHAR(255) NOT NULL,
+    payload     JSONB NOT NULL DEFAULT '{}'::jsonb,
+    attempts    SMALLINT NOT NULL DEFAULT 0,
+    expires_at  TIMESTAMPTZ NOT NULL,
+    consumed_at TIMESTAMPTZ,
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_returning_otps_student ON returning_verification_otps(student_id);
 
 -- Change log for admin dashboard live-update polling (replaces Admin/check_update.php)
 CREATE TABLE IF NOT EXISTS change_log (

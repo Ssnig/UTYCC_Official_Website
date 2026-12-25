@@ -90,6 +90,7 @@ export const verifyReturningSchema = z.object({
   previous_seat_no: z.string().trim().min(1, 'previous_seat_no is required').max(50),
   current_seat_no: z.string().trim().min(1, 'current_seat_no is required').max(50),
   student_nrc: z.string().trim().min(1, 'student_nrc is required').max(100),
+  student_dob: dateStr,
   academic_year: z.enum(ACADEMIC_YEARS, { message: 'Invalid academic year' }),
   major: z.string().trim().transform(v => v.toUpperCase()).refine(v => MAJORS.includes(v), 'Invalid major'),
 });
@@ -165,7 +166,7 @@ export const changePasswordSchema = z.object({
 });
 
 export const idsArraySchema = z.object({
-  ids: z.array(z.coerce.number().int().positive()).min(1, 'No students selected').max(200, 'Too many IDs'),
+  ids: z.array(z.coerce.number().int().positive().max(2147483647)).min(1, 'No students selected').max(200, 'Too many IDs'),
 });
 
 export const paymentStatusEnum = z.enum(PAYMENT_STATUSES);

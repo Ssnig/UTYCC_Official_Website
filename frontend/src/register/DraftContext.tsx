@@ -34,7 +34,7 @@ export function DraftProvider({ id, children }: { id: string; children: ReactNod
     registerApi.getDraft(id)
       .then((d: any) => setDraft(d))
       .catch((e: ApiError) => {
-        if (e.status === 404) setExpired(true);
+        if (e.status === 404 || e.status === 401 || e.status === 403) setExpired(true);
         else setError(e.message || 'Failed to load your application.');
       })
       .finally(() => setLoading(false));
