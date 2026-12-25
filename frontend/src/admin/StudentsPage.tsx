@@ -510,6 +510,15 @@ export default function StudentsPage() {
             <DTR k="Mother Phone" v={viewMother.phone} />
           </DetailGrid>
 
+          {viewStudent.hostel_photo_url && (
+            <div className="admin-payment-receipt-section">
+              <h4 style={{ margin: '0 0 8px' }}>Hostel Photo</h4>
+              <a href={viewStudent.hostel_photo_url} target="_blank" rel="noreferrer">
+                <img src={viewStudent.hostel_photo_url} alt="Hostel" />
+              </a>
+            </div>
+          )}
+
           {(viewStudent.payment_receipt_path || viewStudent.payment_receipt_path_url) && (
             <div className="admin-payment-receipt-section">
               <h4 style={{ margin: '0 0 8px' }}>Payment Receipt</h4>

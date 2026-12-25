@@ -36,6 +36,7 @@ export interface Student {
   student_address?: string | null;
   date?: string | null;
   photo_url?: string | null;
+  hostel_photo_url?: string | null;
   status?: string | null;
   payment_status?: string | null;
   payment_receipt_path?: string | null;
@@ -265,9 +266,11 @@ export function getParent(student: Student, which: 'father' | 'mother'): ParentI
 }
 
 export function paymentStatusLabel(status?: string | null): string {
-  if (status === 'paid') return 'Paid';
+  if (status === 'paid') return 'Paid (Verified)';
+  if (status === 'submitted') return 'Receipt Submitted';
+  if (status === 'rejected') return 'Rejected';
   if (status === 'later') return 'Will Pay on Arrival';
-  return 'Pending/Not Selected';
+  return 'Pending / Pay on Arrival';
 }
 
 export function todayStr(d = new Date()): string {

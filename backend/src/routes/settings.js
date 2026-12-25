@@ -2,9 +2,14 @@ import { Router } from 'express';
 import bcrypt from 'bcryptjs';
 import { query } from '../db.js';
 import { ok, fail, asyncHandler } from '../utils/helpers.js';
-import { requireAdmin, requireSuperAdmin } from '../middleware/auth.js';
+import {
+  parsePositiveIntId, validateBody,
+  settingsUpdateSchema, adminCreateSchema,
+} from '../utils/validate.js';
+import { requireAdmin, requireSuperAdmin, requireTrustedOrigin } from '../middleware/auth.js';
 
 const router = Router();
+router.use(requireTrustedOrigin);
 router.use(requireAdmin);
 
 const EDITABLE_KEYS = ['announcement_text', 'announcement_status', 'enrollment_status'];
@@ -19,9 +24,9 @@ router.get('/', asyncHandler(async (_req, res) => {
   });
 }));
 
-router.put('/', asyncHandler(async (req, res) => {
+router.put('/', validateBody(settingsUpdateSchema), asyncHandler(async (req, res) => {
   for (const key of EDITABLE_KEYS) {
-    if (req.body?.[key] === undefined) continue;
+    if (req.body[key] === undefined) continue;
     await query(
       `INSERT INTO site_settings (setting_key, setting_value) VALUES ($1, $2)
        ON CONFLICT (setting_key) DO UPDATE SET setting_value = EXCLUDED.setting_value`,
@@ -35,15 +40,15 @@ router.put('/', asyncHandler(async (req, res) => {
 
 router.get('/admins', requireSuperAdmin, asyncHandler(async (_req, res) => {
   const { rows } = await query(
-    `SELECT a.id, a.admin_user, a.created_at, EXISTS(SELECT 1 FROM super_admins sa WHERE sa.super_admin_id = a.id) AS is_super_admin
-     FROM admins a ORDER BY a.id`);
+    `SELECT a.id, a.admin_user, a.created_at,
+            EXISTS(SELECT 1 FROM super_admins sa WHERE sa.super_admin_id = a.id) AS is_super_admin
+     FROM admins a ORDER BY a.id`
+  );
   ok(res, { admins: rows });
 }));
 
-router.post('/admins', requireSuperAdmin, asyncHandler(async (req, res) => {
-  const { username, password, is_super_admin } = req.body || {};
-  if (!username || !password) return fail(res, 'Username and password are required', 422);
-  if (String(password).length < 8) return fail(res, 'Password must be at least 8 characters', 422);
+router.post('/admins', requireSuperAdmin, validateBody(adminCreateSchema), asyncHandler(async (req, res) => {
+  const { username, password, is_super_admin } = req.body;
 
   const hash = await bcrypt.hash(password, 10);
   try {
@@ -59,7 +64,8 @@ router.post('/admins', requireSuperAdmin, asyncHandler(async (req, res) => {
 }));
 
 router.delete('/admins/:id', requireSuperAdmin, asyncHandler(async (req, res) => {
-  const id = parseInt(req.params.id, 10);
+  const id = parsePositiveIntId(req.params.id);
+  if (!id) return fail(res, 'Invalid admin ID', 400);
   if (id === req.admin.id) return fail(res, 'You cannot delete your own account', 400);
 
   const { rows } = await query('SELECT COUNT(*)::int AS c FROM admins');

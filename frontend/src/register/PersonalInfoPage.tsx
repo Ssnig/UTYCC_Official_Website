@@ -1,4 +1,4 @@
-import { type ChangeEvent, type FormEvent, useEffect, useState } from 'react';
+import { type ChangeEvent, type FormEvent, createContext, useContext, useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { registerApi, ApiError, siteApi } from '../api/client';
 import { DraftGate, personalOf, type Draft } from './DraftContext';
@@ -113,8 +113,8 @@ interface FormState {
 }
 
 const EMPTY_FORM: FormState = {
-  year: academicYearValue(),
-  academic_year: 'First Year',
+  year: 'First Year',
+  academic_year: academicYearValue(),
   seat_no: '', entry_year: '2025', student_email: '',
   student_name_mm: '', student_name_en: '', student_race: '', student_religion: '',
   student_nrc: '', student_nrc_applying: false, student_dob: '',
@@ -158,14 +158,34 @@ function buildInitialForm(draft: Draft): FormState {
     f.student_nrc_applying = f.student_nrc === NRC_PENDING;
   }
   if (draft.kind === 'returning') {
-    // cur_form.php: academic year & major come from the new enrollment data
+    // Canonical contract: year = study level, academic_year = session ('YYYY-YYYY')
     const nd = draft.data?.new_data ?? {};
-    if (nd.academic_year) f.academic_year = nd.academic_year;
-    else if (src.academic_year) f.academic_year = src.academic_year;
+    if (nd.academic_year) f.year = nd.academic_year;
+    else if (src.year && !/^\d{4}-\d{4}$/.test(String(src.year))) f.year = String(src.year);
+    f.academic_year = /^\d{4}-\d{4}$/.test(String(p.academic_year ?? ''))
+      ? String(p.academic_year)
+      : academicYearValue();
   } else {
-    f.academic_year = 'First Year';
+    f.year = 'First Year';
+    f.academic_year = /^\d{4}-\d{4}$/.test(String(p.academic_year ?? ''))
+      ? String(p.academic_year)
+      : academicYearValue();
   }
   return f;
+}
+
+const FieldErrorsCtx = createContext<Record<string, string>>({});
+
+function Field({ label, children, field, span }: { label: string; children: React.ReactNode; field?: string; span?: boolean }) {
+  const fieldErrors = useContext(FieldErrorsCtx);
+  const err = field ? fieldErrors[field] : undefined;
+  return (
+    <div className={`relative pb-5 ${span ? 'md:col-span-2' : ''}`}>
+      <label className="block text-sm font-medium text-gray-700">{label}</label>
+      {children}
+      {err && <p className="error-message mt-1">{err}</p>}
+    </div>
+  );
 }
 
 export default function PersonalInfoPage() {
@@ -289,7 +309,7 @@ function PersonalForm({ draft }: { draft: Draft }) {
     const req = (cond: boolean, field: string, msg: string) => { if (cond) errs[field] = msg; };
 
     if (!photoPreview && !photoFile && draft.kind === 'new') errs.photo = 'ကျေးဇူးပြု၍ ဓာတ်ပုံထည့်သွင်းပါ။';
-    req(!form.academic_year, 'academic_year', 'သင်တန်းနှစ်ထည့်သွင်းရန်လိုအပ်ပါသည်။');
+    req(!form.year, 'academic_year', 'သင်တန်းနှစ်ထည့်သွင်းရန်လိုအပ်ပါသည်။');
     req(!form.seat_no, 'seat_no', 'ခုံအမှတ်ထည့်သွင်းရန်လိုအပ်ပါသည်။');
     req(!form.student_email, 'student_email', 'emailထည့်ပေးပါရန်');
     req(!form.student_name_mm, 'student_name_mm', 'ကျောင်းသား/သူ၏ အမည် (မြန်မာ) ထည့်သွင်းရန်လိုအပ်ပါသည်။');
@@ -381,15 +401,7 @@ function PersonalForm({ draft }: { draft: Draft }) {
   const draftMajor = draft.data?.new_data?.major ?? draft.data?.student?.selected_major ?? '';
 
   const renderErr = (field: string) =>
-    fieldErrors[field] ? <p className="error-message absolute bottom-0 left-0">{fieldErrors[field]}</p> : null;
-
-  const Field = ({ label, children, field, span }: { label: string; children: React.ReactNode; field?: string; span?: boolean }) => (
-    <div className={`relative pb-5 ${span ? 'md:col-span-2' : ''}`}>
-      <label className="block text-sm font-medium text-gray-700">{label}</label>
-      {children}
-      {field && renderErr(field)}
-    </div>
-  );
+    fieldErrors[field] ? <p className="error-message mt-1">{fieldErrors[field]}</p> : null;
 
   const parentColumn = (prefix: 'father' | 'mother', deceased: boolean, deceasedYear: string, setDeceasedYear: (v: string) => void) => (
     <div className="space-y-2">
@@ -441,6 +453,7 @@ function PersonalForm({ draft }: { draft: Draft }) {
 
   return (
     <WizardLayout currentStep={stepIndex('personal')} isReturning={isReturning}>
+      <FieldErrorsCtx.Provider value={fieldErrors}>
       <div className="rform-body py-8 px-4">
         <form onSubmit={handleSubmit} encType="multipart/form-data" noValidate>
           <div className="max-w-4xl mx-auto bg-white p-3 py-3 sm:p-6 md:p-8 form-container">
@@ -451,7 +464,7 @@ function PersonalForm({ draft }: { draft: Draft }) {
               {!isReturning && (
                 <div className="text-right">
                   <label className="block text-sm font-medium text-gray-500">ခုနှစ်</label>
-                  <input type="text" className="mt-1 w-24 text-center bg-gray-100 rounded-md border-gray-200" value={form.year} readOnly />
+                  <input type="text" className="mt-1 w-24 text-center bg-gray-100 rounded-md border-gray-200" value={form.academic_year} readOnly />
                 </div>
               )}
             </div>
@@ -473,16 +486,16 @@ function PersonalForm({ draft }: { draft: Draft }) {
               <div className="md:col-span-2 grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <Field label="သင်တန်းနှစ်" field="academic_year">
                   {isReturning ? (
-                    <select className={inputCls} value={form.academic_year} disabled>
+                    <select className={inputCls} value={form.year} disabled>
                       {['Second Year', 'Third Year', 'Fourth Year', 'Fifth Year', 'Final Year'].map(y => (
                         <option key={y} value={y}>{y}</option>
                       ))}
-                      {!['Second Year', 'Third Year', 'Fourth Year', 'Fifth Year', 'Final Year'].includes(form.academic_year) && form.academic_year && (
-                        <option value={form.academic_year}>{form.academic_year}</option>
+                      {!['Second Year', 'Third Year', 'Fourth Year', 'Fifth Year', 'Final Year'].includes(form.year) && form.year && (
+                        <option value={form.year}>{form.year}</option>
                       )}
                     </select>
                   ) : (
-                    <input type="text" className={inputCls} name="academic_year" value="First Year" readOnly />
+                    <input type="text" className={inputCls} name="year" value="First Year" readOnly />
                   )}
                 </Field>
 
@@ -658,6 +671,7 @@ function PersonalForm({ draft }: { draft: Draft }) {
           </div>
         </form>
       </div>
+      </FieldErrorsCtx.Provider>
     </WizardLayout>
   );
 }

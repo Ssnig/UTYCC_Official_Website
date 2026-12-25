@@ -39,3 +39,23 @@
 - Moved legacy runtime uploads into `backend/uploads/`: `uploads_activity/` (32) → `activities/`, `uploadResults/` (75) → `results/`, `payment_receipt/` (2) → `receipts/`, `uploads/` (9) → `photos/`.
 - Removed legacy PHP/HTML/CSS/JS/Backup directories and scratch files (`verify_about.py`, `fix_about.py`, `tmp_lang_lines.txt`, `.DS_Store`) from repo root.
 - Updated `AGENTS.md` and `project_info.md` to reflect the PERN-only layout.
+
+## 2026-12-25 — Backend hardening & contract alignment (branch `harden-backend`)
+### Schema & migration notes (`backend/schema.sql`)
+- Added `students.hostel_photo_url TEXT` (with idempotent `ALTER TABLE ... ADD COLUMN IF NOT EXISTS`).
+- Converted `students.updated_at`, `registration_drafts.expires_at`, `registration_drafts.created_at`, and `registration_drafts.updated_at` to `TIMESTAMPTZ` (with idempotent `ALTER TABLE ... ALTER COLUMN ... TYPE TIMESTAMPTZ USING ... AT TIME ZONE 'UTC'`).
+- Added `chk_students_payment_status` CHECK constraint allowing `('pending', 'submitted', 'paid', 'rejected')`.
+- Added `WHEN (OLD.* IS DISTINCT FROM NEW.*)` guard on `trg_students_updated_at`.
+- Re-running `npm run db:migrate` safely upgrades existing databases in place.
+
+### Security & backend hardening
+- Added `zod` and `file-type` in `backend/package.json`.
+- Fail-fast env validation in `config.js` in production (`DATABASE_URL`, `JWT_SECRET` ≥ 32 chars); removed unused `DRAFT_TOKEN_SECRET` from `.env.example`.
+- Guarded sample `pre_approved_students` inserts in `scripts/seed.js` behind `NODE_ENV !== 'production'`.
+- Gated `/uploads/{photos,documents,receipts}` behind admin JWT cookie OR active `utycc_draft` httpOnly cookie scoped to that draft's own files; kept `/uploads/{results,activities}` public with `X-Content-Type-Options: nosniff`.
+- Hardened `middleware/upload.js`: strict MIME-to-extension map (no raw `originalname` extension), magic-byte verification via `file-type`, cleanup helper on validation/DB errors, fixed `deleteUpload()` to preserve subdirectories and block path traversal.
+- Hardened `middleware/auth.js`: matching cookie options on clear, `super_admins` re-checked in DB on every `requireAdmin`, `setDraftCookie`/`getDraftCookie`, and `requireTrustedOrigin` for cross-origin CSRF protection.
+- Escaped all HTML interpolations in `services/email.js`.
+- Added `POST /api/admin/auth/change-password`.
+- Hardened all routes with Zod validation, UUID/ID checks, rate limits on draft/upload/submit endpoints, `requireEnrollmentOpen` enforcement, `requireValidDraft` BEFORE `multer`, allowlisted personal fields, transactional draft locking + `is_applying` tracking, whitespace-insensitive returning NRC matching, `'Fifth Year'` support, cleaned `RACES`, preserved unprovided parent fields on student edit, pending-only rejection emails on delete, auto-promotion of `submitted` → `paid` on approval, and hourly `.unref()` cleanup for expired drafts + old `change_log` rows.
+- Minimal frontend contract alignment in `PersonalInfoPage.tsx`, `ReviewPage.tsx`, `admin/types.ts`, `DashboardPage.tsx`, `StudentsPage.tsx`, and `api/client.ts`.

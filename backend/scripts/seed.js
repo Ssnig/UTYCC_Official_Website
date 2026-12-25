@@ -36,12 +36,14 @@ try {
     console.log('[seed] created default admin: username=admin password=admin123 (CHANGE IT)');
   }
 
-  // Sample pre-approved students (mirrors db.txt sample data)
-  await pool.query(`INSERT INTO pre_approved_students (sequence_no, seat_no, student_name_mm, nrc, dob) VALUES
-    ('1','ဆပလ ၃၇၉၉','မောင်အောင်ကြည်စိုး','၁/ရကန(နိုင်)၀၇၄၄၇၇','2005-01-15'),
-    ('2','မမ-၁၀၁၄','မသွန်းသီရိခင်','၁၂/ကတတ(နိုင်)၀၃၃၈၆၃','2005-03-22'),
-    ('3','ဒနက-၁၈','မအိထက်နိုင်','၁၁/အမန(နိုင်) ၀၉၈၇၆၅','2004-11-30')
-    ON CONFLICT DO NOTHING`);
+  // Sample pre-approved students (mirrors db.txt sample data) — non-production only
+  if (process.env.NODE_ENV !== 'production') {
+    await pool.query(`INSERT INTO pre_approved_students (sequence_no, seat_no, student_name_mm, nrc, dob) VALUES
+      ('1','ဆပလ ၃၇၉၉','မောင်အောင်ကြည်စိုး','၁/ရကန(နိုင်)၀၇၄၄၇၇','2005-01-15'),
+      ('2','မမ-၁၀၁၄','မသွန်းသီရိခင်','၁၂/ကတတ(နိုင်)၀၃၃၈၆၃','2005-03-22'),
+      ('3','ဒနက-၁၈','မအိထက်နိုင်','၁၁/အမန(နိုင်) ၀၉၈၇၆၅','2004-11-30')
+      ON CONFLICT DO NOTHING`);
+  }
 
   console.log('[seed] done');
 } finally {
