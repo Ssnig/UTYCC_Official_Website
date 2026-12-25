@@ -13,10 +13,24 @@ const loginLimiter = rateLimit({
   max: 10,
   standardHeaders: true,
   legacyHeaders: false,
+  skipSuccessfulRequests: true,
   message: { success: false, error: 'Too many login attempts. Please try again later.' },
 });
 
-router.post('/login', requireSameOriginJson, loginLimiter, asyncHandler(async (req, res) => {
+const loginAccountLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 10,
+  standardHeaders: true,
+  legacyHeaders: false,
+  skipSuccessfulRequests: true,
+  keyGenerator: (req) => {
+    const user = String(req.body?.username || '').trim().toLowerCase();
+    return user ? `acct:${user}` : `ip:${req.ip}`;
+  },
+  message: { success: false, error: 'Too many failed login attempts for this account. Please try again later.' },
+});
+
+router.post('/login', requireSameOriginJson, loginLimiter, loginAccountLimiter, asyncHandler(async (req, res) => {
   const { username, password } = req.body || {};
   if (!username || !password) return fail(res, 'Username and password are required', 422);
 

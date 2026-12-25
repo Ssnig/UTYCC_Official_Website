@@ -40,10 +40,19 @@ function resolveSameSite() {
   return 'lax';
 }
 
+function resolveTrustProxy() {
+  const raw = (process.env.TRUST_PROXY || '').trim();
+  if (!raw || raw.toLowerCase() === 'false' || raw === '0') return false;
+  if (raw.toLowerCase() === 'true') return true;
+  if (/^\d+$/.test(raw)) return parseInt(raw, 10);
+  return raw; // e.g., 'loopback', CIDR, or proxy IP list
+}
+
 export const config = {
   port: parseInt(process.env.PORT || '4000', 10),
   nodeEnv,
   isProd,
+  trustProxy: resolveTrustProxy(),
   cookieSameSite: resolveSameSite(),
   clientUrl: process.env.CLIENT_URL || 'http://localhost:5173',
   corsOrigins: (process.env.CORS_ORIGINS || process.env.CLIENT_URL || 'http://localhost:5173')
