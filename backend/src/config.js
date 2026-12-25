@@ -86,6 +86,8 @@ export const config = {
   maxFileSize: parseInt(process.env.MAX_FILE_SIZE || '5242880', 10),
   maxUploadStorageBytes: parseInt(process.env.MAX_UPLOAD_STORAGE_BYTES || String(2 * 1024 * 1024 * 1024), 10),
   uploadDir: process.env.UPLOAD_DIR || fileURLToPath(new URL('../uploads/', import.meta.url)),
+  serveFrontend: process.env.SERVE_FRONTEND === 'true',
+  frontendDistDir: process.env.FRONTEND_DIST_DIR || fileURLToPath(new URL('../../frontend/dist/', import.meta.url)),
   smtp: {
     host: process.env.SMTP_HOST || '',
     port: parseInt(process.env.SMTP_PORT || '465', 10),

@@ -67,6 +67,51 @@ app.use('/api/admin/changes', requireCsrfProtection, changesRoutes);
 // 404 for unknown API routes
 app.use('/api', (_req, res) => res.status(404).json({ success: false, error: 'Not found' }));
 
+// Optional production SPA serving with strict HTTP security headers (SERVE_FRONTEND=true)
+if (config.serveFrontend) {
+  const spaIndex = path.join(config.frontendDistDir, 'index.html');
+  if (fs.existsSync(spaIndex)) {
+    const spaCsp = [
+      "default-src 'self'",
+      "script-src 'self'",
+      "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://cdnjs.cloudflare.com",
+      "font-src 'self' data: https://fonts.gstatic.com https://cdnjs.cloudflare.com",
+      "img-src 'self' data: blob: https://flagcdn.com https://placehold.co",
+      "connect-src 'self'",
+      "object-src 'none'",
+      "base-uri 'self'",
+      "form-action 'self'",
+      "frame-ancestors 'none'",
+    ].join('; ');
+
+    const applySpaSecurityHeaders = (res) => {
+      res.setHeader('Content-Security-Policy', spaCsp);
+      res.setHeader('X-Frame-Options', 'DENY');
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+      res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+      if (config.isProd) {
+        res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+      }
+    };
+
+    app.use(express.static(config.frontendDistDir, {
+      index: false,
+      maxAge: '7d',
+      setHeaders: (res) => applySpaSecurityHeaders(res),
+    }));
+
+    app.get('*', (req, res, next) => {
+      if (req.path.startsWith('/api') || req.path.startsWith('/uploads')) return next();
+      applySpaSecurityHeaders(res);
+      res.setHeader('Cache-Control', 'no-cache');
+      res.sendFile(spaIndex);
+    });
+  } else {
+    console.warn(`[backend] SERVE_FRONTEND=true but ${spaIndex} does not exist. Run "cd frontend && npm run build".`);
+  }
+}
+
 // Central error handler — never leak internals
 app.use((err, _req, res, _next) => {
   if (err instanceof multer.MulterError || err?.name === 'MulterError') {
