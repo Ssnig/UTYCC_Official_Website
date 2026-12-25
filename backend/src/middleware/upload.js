@@ -69,6 +69,11 @@ function collectUploadedFiles(req) {
   return list;
 }
 
+export async function cleanupUploadedFiles(req) {
+  const files = collectUploadedFiles(req);
+  await Promise.all(files.map((f) => (f?.path ? fs.promises.unlink(f.path).catch(() => {}) : Promise.resolve())));
+}
+
 /**
  * Post-multer middleware: verifies actual magic bytes with `file-type`, rejects
  * spoofed or disallowed content (HTML/SVG/JS/XML/etc.), and renames verified

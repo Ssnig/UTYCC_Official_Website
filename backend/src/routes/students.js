@@ -1,8 +1,12 @@
 import { Router } from 'express';
 import { query, withTransaction } from '../db.js';
-import { ok, fail, asyncHandler, DOCUMENT_FIELDS, parsePositiveInt, parseBoundedInt, parsePositiveIntArray } from '../utils/helpers.js';
+import { ok, fail, asyncHandler, DOCUMENT_FIELDS, PAYMENT_STATUSES, parsePositiveInt, parseBoundedInt } from '../utils/helpers.js';
+import { validateBody, idsArraySchema } from '../utils/validate.js';
 import { requireAdmin } from '../middleware/auth.js';
-import { photoUpload, publicPath, deleteUpload, validatePhotoFiles, checkUploadQuota } from '../middleware/upload.js';
+import {
+  photoUpload, publicPath, deleteUpload,
+  validatePhotoFiles, checkUploadQuota, cleanupUploadedFiles,
+} from '../middleware/upload.js';
 import { sendWelcomeEmail, sendRejectionEmail } from '../services/email.js';
 
 const router = Router();
@@ -10,20 +14,40 @@ router.use(requireAdmin);
 
 const STUDENT_SELECT = `
   SELECT s.*,
-    f.father_name_mm, f.father_name_en, f.father_nrc, f.father_phone,
-    m.mother_name_mm, m.mother_name_en, m.mother_nrc, m.mother_phone
+    to_char(s.student_dob, 'YYYY-MM-DD') AS student_dob_text,
+    f.father_name_mm, f.father_name_en, f.father_race, f.father_religion,
+    f.father_nrc, f.father_phone, f.father_info, f.father_deceased_year, f.father_address,
+    m.mother_name_mm, m.mother_name_en, m.mother_race, m.mother_religion,
+    m.mother_nrc, m.mother_phone, m.mother_info, m.mother_deceased_year, m.mother_address
   FROM students s
   LEFT JOIN fathers f ON f.student_id = s.student_id
   LEFT JOIN mothers m ON m.student_id = s.student_id`;
 
+const PARENT_FIELDS = ['name_mm', 'name_en', 'race', 'religion', 'nrc', 'phone', 'info', 'deceased_year', 'address'];
+
 function studentDto(row) {
   if (!row) return null;
-  const { father_name_mm, father_name_en, father_nrc, father_phone,
-          mother_name_mm, mother_name_en, mother_nrc, mother_phone, ...student } = row;
+  const {
+    student_dob_text,
+    father_name_mm, father_name_en, father_race, father_religion,
+    father_nrc, father_phone, father_info, father_deceased_year, father_address,
+    mother_name_mm, mother_name_en, mother_race, mother_religion,
+    mother_nrc, mother_phone, mother_info, mother_deceased_year, mother_address,
+    ...student
+  } = row;
   return {
     ...student,
-    father: { name_mm: father_name_mm, name_en: father_name_en, nrc: father_nrc, phone: father_phone },
-    mother: { name_mm: mother_name_mm, name_en: mother_name_en, nrc: mother_nrc, phone: mother_phone },
+    student_dob: student_dob_text ?? student.student_dob ?? null,
+    father: {
+      name_mm: father_name_mm, name_en: father_name_en, race: father_race, religion: father_religion,
+      nrc: father_nrc, phone: father_phone, info: father_info, deceased_year: father_deceased_year,
+      address: father_address,
+    },
+    mother: {
+      name_mm: mother_name_mm, name_en: mother_name_en, race: mother_race, religion: mother_religion,
+      nrc: mother_nrc, phone: mother_phone, info: mother_info, deceased_year: mother_deceased_year,
+      address: mother_address,
+    },
   };
 }
 
@@ -33,11 +57,11 @@ router.get('/', asyncHandler(async (req, res) => {
   const conditions = [];
   const params = [];
 
-  if (status) { params.push(status); conditions.push(`s.status = $${params.length}`); }
-  if (year) { params.push(year); conditions.push(`s.year = $${params.length}`); }
-  if (major) { params.push(major.toUpperCase()); conditions.push(`s.selected_major = $${params.length}`); }
+  if (status) { params.push(String(status)); conditions.push(`s.status = $${params.length}`); }
+  if (year) { params.push(String(year)); conditions.push(`s.year = $${params.length}`); }
+  if (major) { params.push(String(major).toUpperCase()); conditions.push(`s.selected_major = $${params.length}`); }
   if (q) {
-    params.push(`%${q}%`);
+    params.push(`%${String(q)}%`);
     conditions.push(`(s.student_name_mm ILIKE $${params.length} OR s.student_name_en ILIKE $${params.length}
       OR s.seat_no ILIKE $${params.length} OR s.student_nrc ILIKE $${params.length}
       OR s.student_email ILIKE $${params.length})`);
@@ -64,6 +88,7 @@ router.get('/', asyncHandler(async (req, res) => {
 router.get('/:id', asyncHandler(async (req, res) => {
   const id = parsePositiveInt(req.params.id);
   if (!id) return fail(res, 'Invalid student ID', 400);
+
   const [student, prefs] = await Promise.all([
     query(`${STUDENT_SELECT} WHERE s.student_id = $1`, [id]),
     query('SELECT preference_order, major_code FROM preferences WHERE student_id = $1 ORDER BY preference_order', [id]),
@@ -72,125 +97,168 @@ router.get('/:id', asyncHandler(async (req, res) => {
   ok(res, { student: studentDto(student.rows[0]), preferences: prefs.rows });
 }));
 
-// Create student manually (was api.php?action=add)
-router.post('/', checkUploadQuota, photoUpload.single('student_photo'), validatePhotoFiles, asyncHandler(async (req, res) => {
-  const b = req.body || {};
-  if (!b.student_name_mm || !b.seat_no || !b.student_nrc) {
-    return fail(res, 'student_name_mm, seat_no and student_nrc are required', 422);
-  }
-  try {
-    const photo = req.file ? publicPath(req.file, 'photos') : null;
-    const { rows } = await query(
-      `INSERT INTO students (year, academic_year, seat_no, entry_year, student_email, dormitory_preference,
-        preferences, selected_major, student_name_mm, student_name_en, student_race, student_religion,
-        student_nrc, student_dob, student_birthplace, state_region, township, student_phone,
-        student_address, photo_url, status)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,'approved')
-       RETURNING student_id`,
-      [b.year, b.academic_year, b.seat_no, b.entry_year, b.student_email,
-       b.dormitory_preference === '1' || b.dormitory === '1' ? 1 : 0,
-       b.preferences ? JSON.stringify(b.preferences) : null, b.selected_major,
-       b.student_name_mm, b.student_name_en, b.student_race, b.student_religion,
-       b.student_nrc, b.student_dob || null, b.student_birthplace, b.state_region, b.township,
-       b.student_phone, b.student_address, photo]
-    );
-    ok(res, { student_id: rows[0].student_id }, 201);
-  } catch (err) {
-    if (err.code === '23505') return fail(res, 'Seat number or NRC already exists', 409);
-    throw err;
-  }
-}));
-
-// Update student (was api.php?action=update)
-router.put('/:id', checkUploadQuota, photoUpload.single('student_photo'), validatePhotoFiles, asyncHandler(async (req, res) => {
-  const id = parsePositiveInt(req.params.id);
-  const photo = req.file ? publicPath(req.file, 'photos') : null;
-  if (!id) {
-    if (photo) deleteUpload(photo);
-    return fail(res, 'Invalid student ID', 400);
-  }
-  const b = req.body || {};
-  let oldPhotoToDelete = null;
-
-  const result = await withTransaction(async (client) => {
-    if (photo) {
-      const prev = await client.query('SELECT photo_url FROM students WHERE student_id = $1', [id]);
-      if (prev.rows[0]?.photo_url && prev.rows[0].photo_url !== photo) {
-        oldPhotoToDelete = prev.rows[0].photo_url;
-      }
+// Create student manually
+router.post(
+  '/',
+  checkUploadQuota,
+  photoUpload.single('student_photo'),
+  validatePhotoFiles,
+  asyncHandler(async (req, res) => {
+    const b = req.body || {};
+    if (!b.student_name_mm || !b.seat_no || !b.student_nrc) {
+      await cleanupUploadedFiles(req);
+      return fail(res, 'student_name_mm, seat_no and student_nrc are required', 422);
     }
-    const upd = await client.query(
-      `UPDATE students SET
-         year=$2, academic_year=$3, seat_no=$4, entry_year=$5, student_email=$6,
-         dormitory_preference=$7, selected_major=$8, student_name_mm=$9, student_name_en=$10,
-         student_race=$11, student_religion=$12, student_nrc=$13, student_dob=$14,
-         student_birthplace=$15, state_region=$16, township=$17, student_phone=$18,
-         student_address=$19, photo_url=COALESCE($20, photo_url), status=$21
-       WHERE student_id=$1 RETURNING student_id, photo_url`,
-      [id, b.year, b.academic_year, b.seat_no, b.entry_year, b.student_email,
-       b.dormitory_preference === '1' || b.dormitory === '1' ? 1 : 0, b.selected_major,
-       b.student_name_mm, b.student_name_en, b.student_race, b.student_religion,
-       b.student_nrc, b.student_dob || null, b.student_birthplace, b.state_region,
-       b.township, b.student_phone, b.student_address, photo, b.status || 'approved']
-    );
-    if (!upd.rows.length) return null;
-
-    // upsert parents when provided
-    for (const prefix of ['father', 'mother']) {
-      const nameMm = b[`${prefix}_name_mm`] ?? b[`${prefix}NameMm`];
-      if (nameMm === undefined && b[`${prefix}_nrc`] === undefined) continue;
-      await client.query(
-        `INSERT INTO ${prefix}s (student_id, ${prefix}_name_mm, ${prefix}_name_en, ${prefix}_race,
-           ${prefix}_religion, ${prefix}_nrc, ${prefix}_phone, ${prefix}_info, ${prefix}_deceased_year, ${prefix}_address)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
-         ON CONFLICT (student_id) DO UPDATE SET
-           ${prefix}_name_mm=EXCLUDED.${prefix}_name_mm, ${prefix}_name_en=EXCLUDED.${prefix}_name_en,
-           ${prefix}_race=EXCLUDED.${prefix}_race, ${prefix}_religion=EXCLUDED.${prefix}_religion,
-           ${prefix}_nrc=EXCLUDED.${prefix}_nrc, ${prefix}_phone=EXCLUDED.${prefix}_phone,
-           ${prefix}_info=EXCLUDED.${prefix}_info, ${prefix}_deceased_year=EXCLUDED.${prefix}_deceased_year,
-           ${prefix}_address=EXCLUDED.${prefix}_address`,
-        [id,
-         b[`${prefix}_name_mm`] || null, b[`${prefix}_name_en`] || null, b[`${prefix}_race`] || null,
-         b[`${prefix}_religion`] || null, b[`${prefix}_nrc`] || null, b[`${prefix}_phone`] || null,
-         b[`${prefix}_info`] || null, b[`${prefix}_deceased_year`] ? parseInt(b[`${prefix}_deceased_year`], 10) : null,
-         b[`${prefix}_address`] || null]
+    if (b.payment_status && !PAYMENT_STATUSES.includes(b.payment_status)) {
+      await cleanupUploadedFiles(req);
+      return fail(res, 'Invalid payment_status', 422);
+    }
+    try {
+      const photo = req.file ? publicPath(req.file, 'photos') : null;
+      const { rows } = await query(
+        `INSERT INTO students (year, academic_year, seat_no, entry_year, student_email, dormitory_preference,
+          preferences, selected_major, student_name_mm, student_name_en, student_race, student_religion,
+          student_nrc, student_dob, student_birthplace, state_region, township, student_phone,
+          student_address, photo_url, status, payment_status)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22)
+         RETURNING student_id`,
+        [b.year || null, b.academic_year || null, b.seat_no, b.entry_year || null, b.student_email || null,
+         b.dormitory_preference === '1' || b.dormitory === '1' ? 1 : 0,
+         b.preferences ? JSON.stringify(b.preferences) : null, b.selected_major || null,
+         b.student_name_mm, b.student_name_en || null, b.student_race || null, b.student_religion || null,
+         b.student_nrc, b.student_dob || null, b.student_birthplace || null, b.state_region || null,
+         b.township || null, b.student_phone || null, b.student_address || null, photo,
+         b.status === 'pending' ? 'pending' : 'approved',
+         b.payment_status || 'pending']
       );
+      ok(res, { student_id: rows[0].student_id }, 201);
+    } catch (err) {
+      await cleanupUploadedFiles(req);
+      if (err.code === '23505') return fail(res, 'Seat number or NRC already exists', 409);
+      throw err;
     }
-    return upd.rows[0];
-  });
+  })
+);
 
-  if (!result) {
-    if (photo) deleteUpload(photo);
-    return fail(res, 'Student not found', 404);
-  }
-  if (oldPhotoToDelete) deleteUpload(oldPhotoToDelete);
-  ok(res, { student_id: result.student_id });
-}));
+// Update student (preserves unprovided parent fields safely)
+router.put(
+  '/:id',
+  checkUploadQuota,
+  photoUpload.single('student_photo'),
+  validatePhotoFiles,
+  asyncHandler(async (req, res) => {
+    const id = parsePositiveInt(req.params.id);
+    if (!id) {
+      await cleanupUploadedFiles(req);
+      return fail(res, 'Invalid student ID', 400);
+    }
+    const b = req.body || {};
+    if (b.payment_status !== undefined && b.payment_status !== '' && !PAYMENT_STATUSES.includes(b.payment_status)) {
+      await cleanupUploadedFiles(req);
+      return fail(res, 'Invalid payment_status', 422);
+    }
+    const photo = req.file ? publicPath(req.file, 'photos') : null;
 
-// Approve pending students (was api.php?action=approve_students)
-router.post('/approve', asyncHandler(async (req, res) => {
-  const ids = parsePositiveIntArray(req.body?.ids, 200);
-  if (!ids) return fail(res, 'Provide 1 to 200 valid student IDs', 422);
+    try {
+      const result = await withTransaction(async (client) => {
+        const existingRes = await client.query('SELECT photo_url, payment_status FROM students WHERE student_id = $1', [id]);
+        if (!existingRes.rows.length) return null;
+        const prevPhoto = existingRes.rows[0].photo_url;
+        const nextPaymentStatus = b.payment_status ? b.payment_status : existingRes.rows[0].payment_status;
 
+        const upd = await client.query(
+          `UPDATE students SET
+             year=$2, academic_year=$3, seat_no=$4, entry_year=$5, student_email=$6,
+             dormitory_preference=$7, selected_major=$8, student_name_mm=$9, student_name_en=$10,
+             student_race=$11, student_religion=$12, student_nrc=$13, student_dob=$14,
+             student_birthplace=$15, state_region=$16, township=$17, student_phone=$18,
+             student_address=$19, photo_url=COALESCE($20, photo_url), status=$21, payment_status=$22
+           WHERE student_id=$1 RETURNING student_id`,
+          [id, b.year || null, b.academic_year || null, b.seat_no, b.entry_year || null, b.student_email || null,
+           b.dormitory_preference === '1' || b.dormitory === '1' ? 1 : 0, b.selected_major || null,
+           b.student_name_mm, b.student_name_en || null, b.student_race || null, b.student_religion || null,
+           b.student_nrc, b.student_dob || null, b.student_birthplace || null, b.state_region || null,
+           b.township || null, b.student_phone || null, b.student_address || null, photo,
+           b.status === 'pending' ? 'pending' : 'approved', nextPaymentStatus]
+        );
+
+        // Upsert parents while preserving any parent columns not included in request body
+        for (const prefix of ['father', 'mother']) {
+          const hasAny = PARENT_FIELDS.some(f => Object.prototype.hasOwnProperty.call(b, `${prefix}_${f}`));
+          if (!hasAny) continue;
+
+          const existingParent = await client.query(`SELECT * FROM ${prefix}s WHERE student_id = $1`, [id]);
+          const cur = existingParent.rows[0] || {};
+          const merged = {};
+          for (const f of PARENT_FIELDS) {
+            const key = `${prefix}_${f}`;
+            if (Object.prototype.hasOwnProperty.call(b, key)) {
+              if (f === 'deceased_year') {
+                merged[f] = b[key] ? (parseInt(b[key], 10) || null) : null;
+              } else {
+                merged[f] = b[key] === '' ? null : b[key];
+              }
+            } else {
+              merged[f] = cur[key] ?? null;
+            }
+          }
+
+          await client.query(
+            `INSERT INTO ${prefix}s (student_id, ${prefix}_name_mm, ${prefix}_name_en, ${prefix}_race,
+               ${prefix}_religion, ${prefix}_nrc, ${prefix}_phone, ${prefix}_info, ${prefix}_deceased_year, ${prefix}_address)
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
+             ON CONFLICT (student_id) DO UPDATE SET
+               ${prefix}_name_mm=EXCLUDED.${prefix}_name_mm, ${prefix}_name_en=EXCLUDED.${prefix}_name_en,
+               ${prefix}_race=EXCLUDED.${prefix}_race, ${prefix}_religion=EXCLUDED.${prefix}_religion,
+               ${prefix}_nrc=EXCLUDED.${prefix}_nrc, ${prefix}_phone=EXCLUDED.${prefix}_phone,
+               ${prefix}_info=EXCLUDED.${prefix}_info, ${prefix}_deceased_year=EXCLUDED.${prefix}_deceased_year,
+               ${prefix}_address=EXCLUDED.${prefix}_address`,
+            [id, merged.name_mm, merged.name_en, merged.race, merged.religion,
+             merged.nrc, merged.phone, merged.info, merged.deceased_year, merged.address]
+          );
+        }
+
+        return { student_id: upd.rows[0].student_id, prevPhoto };
+      });
+
+      if (!result) {
+        await cleanupUploadedFiles(req);
+        return fail(res, 'Student not found', 404);
+      }
+      if (photo && result.prevPhoto && result.prevPhoto !== photo) deleteUpload(result.prevPhoto);
+      ok(res, { student_id: result.student_id });
+    } catch (err) {
+      await cleanupUploadedFiles(req);
+      if (err.code === '23505') return fail(res, 'Seat number or NRC already exists', 409);
+      throw err;
+    }
+  })
+);
+
+// Approve pending students — auto-promotes submitted payment receipts to 'paid'
+router.post('/approve', validateBody(idsArraySchema), asyncHandler(async (req, res) => {
+  const { ids } = req.body;
   const { rows } = await query(
-    `UPDATE students SET status='approved' WHERE student_id = ANY($1) AND status='pending' RETURNING student_id, student_name_en, student_email`,
+    `UPDATE students
+     SET status = 'approved',
+         payment_status = CASE WHEN payment_status = 'submitted' THEN 'paid' ELSE payment_status END
+     WHERE student_id = ANY($1) AND status = 'pending'
+     RETURNING student_id, student_name_en, student_email`,
     [ids]
   );
 
-  // Welcome emails (non-blocking)
   for (const s of rows) {
     sendWelcomeEmail(s.student_name_en, s.student_email).catch(e => console.error('[email]', e.message));
   }
   ok(res, { approved: rows.length });
 }));
 
-// Delete students (was api.php?action=delete) — removes files too
-router.post('/delete', asyncHandler(async (req, res) => {
-  const ids = parsePositiveIntArray(req.body?.ids, 200);
-  if (!ids) return fail(res, 'Provide 1 to 200 valid student IDs', 422);
-
+// Delete students — removes files too; rejection email sent ONLY for pending applications
+router.post('/delete', validateBody(idsArraySchema), asyncHandler(async (req, res) => {
+  const { ids } = req.body;
   const { rows } = await query(
-    `SELECT student_id, student_name_en, student_email, photo_url, payment_receipt_path,
+    `SELECT student_id, status, student_name_en, student_email,
+            photo_url, hostel_photo_url, payment_receipt_path,
             ${DOCUMENT_FIELDS.join(', ')}
      FROM students WHERE student_id = ANY($1)`,
     [ids]
@@ -202,9 +270,12 @@ router.post('/delete', asyncHandler(async (req, res) => {
 
   for (const s of rows) {
     deleteUpload(s.photo_url);
+    deleteUpload(s.hostel_photo_url);
     deleteUpload(s.payment_receipt_path);
     for (const f of DOCUMENT_FIELDS) deleteUpload(s[f]);
-    sendRejectionEmail(s.student_name_en, s.student_email).catch(e => console.error('[email]', e.message));
+    if (s.status === 'pending') {
+      sendRejectionEmail(s.student_name_en, s.student_email).catch(e => console.error('[email]', e.message));
+    }
   }
   ok(res, { deleted: rows.length });
 }));

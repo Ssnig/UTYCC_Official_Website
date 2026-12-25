@@ -92,3 +92,5 @@ export function requireSuperAdmin(req, res, next) {
   }
   next();
 }
+
+export { requireSameOriginJson as requireTrustedOrigin } from './csrf.js';

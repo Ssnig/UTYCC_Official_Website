@@ -121,6 +121,12 @@ app.use((err, _req, res, _next) => {
   if (err?.message?.startsWith('Unsupported file type')) {
     return res.status(400).json({ success: false, error: err.message });
   }
+  if (err?.status === 404 || err?.statusCode === 404) {
+    return res.status(404).json({ success: false, error: 'Not found' });
+  }
+  if (err?.code === '22P02') {
+    return res.status(400).json({ success: false, error: 'Invalid input syntax' });
+  }
   console.error('[error]', err);
   res.status(500).json({ success: false, error: 'Internal server error' });
 });

@@ -53,7 +53,8 @@ function ReviewInner({ id, draft }: { id: string; draft: Draft }) {
   const hasAccommodation = data.accommodation !== undefined && data.accommodation !== null;
   const allDocumentsUploaded = DOCUMENT_FIELDS.every(f => Boolean(files[f]));
   const paymentChoice: string | undefined = data.payment_choice;
-  const paymentChoiceMade = paymentChoice === 'paid' || paymentChoice === 'later';
+  const isReceiptSubmitted = paymentChoice === 'submitted' || paymentChoice === 'paid';
+  const paymentChoiceMade = isReceiptSubmitted || paymentChoice === 'later';
 
   const handlePayLater = async () => {
     try {
@@ -208,8 +209,8 @@ function ReviewInner({ id, draft }: { id: string; draft: Draft }) {
                   {paymentChoiceMade ? checkIcon : crossIcon}
                   <p className="text-xs font-medium text-gray-400 mb-1">Step 5</p>
                   <p className="font-semibold text-lg text-gray-700 text-center h-14 flex items-center justify-center">
-                    {paymentChoice === 'paid'
-                      ? 'Payment Complete'
+                    {isReceiptSubmitted
+                      ? 'Receipt Submitted'
                       : paymentChoice === 'later'
                         ? 'Pay on Arrival'
                         : 'Payment'}
@@ -301,9 +302,9 @@ function ReviewInner({ id, draft }: { id: string; draft: Draft }) {
                   </Link>
                 </div>
                 <p className="text-gray-600 text-sm">
-                  {paymentChoice === 'paid' && (
+                  {isReceiptSubmitted && (
                     <>
-                      Payment has been completed.
+                      Payment receipt has been submitted for verification.
                       {files.payment_receipt && (
                         <a
                           href={files.payment_receipt}

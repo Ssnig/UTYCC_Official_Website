@@ -40,30 +40,26 @@
 - Removed legacy PHP/HTML/CSS/JS/Backup directories and scratch files (`verify_about.py`, `fix_about.py`, `tmp_lang_lines.txt`, `.DS_Store`) from repo root.
 - Updated `AGENTS.md` and `project_info.md` to reflect the PERN-only layout.
 
-## 2026-12-25 — Security Audit Remediation (branch `rock-security`)
-- **Uploads & XSS (#1, #2, #6, #7)**:
-  - Fixed `deleteUpload()` subdir path resolution & path-traversal checks.
-  - Added magic-byte verification (`file-type`), blocked executable extensions (`.html`, `.svg`, `.js`, `.xml`, etc.), mapped verified MIME types to server-owned extensions, added `X-Content-Type-Options: nosniff`, sandboxed CSP, `Content-Disposition: attachment` for non-images, and added SPA CSP + SRI + security headers.
-  - Replaced public `express.static('/uploads')` with authenticated streaming route (`backend/src/routes/uploads.js`): PII (`photos`, `documents`, `receipts`) requires admin auth or cookie-bound draft ownership; public media (`activities`, `results`) remains readable with safe headers.
-  - Prevented upload DoS: validate draft existence/ownership before multer, added per-preset multer limits (`files`, `fields`, `fieldSize`, `maxCount: 1`), upload storage quota, draft rate limits, replaced-file deletion, and hourly expired-draft cleanup.
-- **Auth, CSRF & Sessions (#3, #4, #5, #11, #12)**:
-  - Enforced production fail-fast for `JWT_SECRET`, `DRAFT_TOKEN_SECRET`, and `DATABASE_URL`; pinned JWT `HS256`; verified `super_admins` from DB per request; added `admins.token_version` for immediate session revocation on logout, password change, or role change.
-  - Removed hardcoded `admin123` seed password (env-configured or random dev password; sample seed data gated to non-production) and added `POST /api/admin/auth/change-password` + Admin Settings UI.
-  - Mitigated CSRF with `SameSite=Lax` default, double-submit `utycc_csrf` / `X-CSRF-Token` middleware, Origin/Referer checks, and removing `express.urlencoded` parsing.
-  - Made `trust proxy` configurable (`TRUST_PROXY`, default `false`), added per-account login rate limiting, matched `clearAuthCookie` attributes, and shortened default `JWT_EXPIRES_IN` to `2h`.
-- **Verification, Drafts, Email & Input Hardening (#8, #9, #10, Low)**:
-  - Bound drafts to signed `httpOnly` `utycc_draft` cookie (`DRAFT_TOKEN_SECRET`) and shortened default TTL from 7 days to 24h.
-  - Strengthened returning-student verification with DOB + 6-digit email OTP (`returning_verification_otps` table), per-student rate limiting, and minimal draft PII exposure.
-  - HTML-escaped all interpolated values in outbound emails with plain-text fallbacks and header sanitization.
-  - Validated pagination bounds (`limit` 1..200, `page` >= 1) and positive integer / UUID path params across all routes.
-- **DB Migration Notes (`backend/schema.sql`)**:
-  - Re-run `cd backend && npm run db:migrate` (all changes are idempotent): adds `admins.token_version INTEGER NOT NULL DEFAULT 1`, updates `registration_drafts.expires_at` default to 24 hours, and creates `returning_verification_otps`.
-- **Follow-up Audit Remediation (branch `rock-security`)**:
-  - Locked pre-approved and returning identity fields (`seat_no`, `student_name_mm`, `student_dob`, `student_nrc`) at both `/draft/:id/personal` and `/draft/:id/submit` and allowlisted personal form fields.
-  - Added legacy default password (`admin123`) startup/login guard in production (`backend/src/utils/adminGuard.js`) and offline rotation CLI (`cd backend && npm run admin:reset-password`).
-  - Removed client-controlled `data.personal.photo_url` from draft upload authorization (`backend/src/routes/uploads.js`).
-  - Extended `requireCsrfProtection` to all `/api/register/*` routes and blocked `COOKIE_SAME_SITE=none` in production without explicit `ALLOW_CROSS_SITE_COOKIES=true`.
-  - Added strict string type/length checks on auth/settings/feedback/register bodies and `parsePositiveIntArray()` validation on batch student approve/delete IDs.
-  - Added Express production SPA serving (`SERVE_FRONTEND=true`) with full HTTP security headers (`CSP` + `frame-ancestors 'none'`, `X-Frame-Options: DENY`, `HSTS`, `Permissions-Policy`), narrowed `index.html` CSP, and added `deploy/nginx.conf.example`.
-  - Made `NODE_ENV` fail-closed (any unset/non-dev value treated as production) and rejected `TRUST_PROXY=true` in production.
-  - Scrubbed `data`/`files` PII from submitted and expired drafts immediately and added configurable retention purging (`DRAFT_RETENTION_DAYS`).
+## 2026-12-25 — Backend hardening & contract alignment (branch `harden-backend`)
+### Schema & migration notes (`backend/schema.sql`)
+- Added `students.hostel_photo_url TEXT` (with idempotent `ALTER TABLE ... ADD COLUMN IF NOT EXISTS`).
+- Converted `students.updated_at`, `registration_drafts.expires_at`, `registration_drafts.created_at`, and `registration_drafts.updated_at` to `TIMESTAMPTZ` (with idempotent `ALTER TABLE ... ALTER COLUMN ... TYPE TIMESTAMPTZ USING ... AT TIME ZONE 'UTC'`).
+- Added `chk_students_payment_status` CHECK constraint allowing `('pending', 'submitted', 'paid', 'rejected')`.
+- Added `WHEN (OLD.* IS DISTINCT FROM NEW.*)` guard on `trg_students_updated_at`.
+- Re-running `npm run db:migrate` safely upgrades existing databases in place.
+
+### Security & backend hardening
+- Added `zod` and `file-type` in `backend/package.json`.
+- Fail-fast env validation in `config.js` in production (`DATABASE_URL`, `JWT_SECRET` ≥ 32 chars).
+- Guarded sample `pre_approved_students` inserts in `scripts/seed.js` behind `NODE_ENV !== 'production'`.
+- Hardened all routes with Zod validation, UUID/ID checks, rate limits on draft/upload/submit endpoints, `requireEnrollmentOpen` enforcement, `requireValidDraft` BEFORE `multer`, allowlisted personal fields, transactional draft locking + `is_applying` tracking, whitespace-insensitive returning NRC matching, `'Fifth Year'` support, cleaned `RACES`, preserved unprovided parent fields on student edit, pending-only rejection emails on delete, auto-promotion of `submitted` → `paid` on approval, and hourly `.unref()` cleanup for expired drafts + old `change_log` rows.
+- Frontend contract alignment in `PersonalInfoPage.tsx`, `ReviewPage.tsx`, `admin/types.ts`, `DashboardPage.tsx`, `StudentsPage.tsx`, and `api/client.ts`.
+
+## 2026-12-25 — Full Security Audit Remediation & Integration (branch `rock-security`)
+- Merged `origin/harden-backend` and layered full security-audit remediations on top:
+  - **Uploads & XSS**: `.tmp` upload staging + `file-type` magic-byte rename to server-mapped extensions, blocked executable extensions, authenticated streaming route (`backend/src/routes/uploads.js`) with `nosniff`, `CSP: default-src 'none'; sandbox`, `Content-Disposition: attachment` for PDFs, `deleteUpload()` traversal fix, per-preset multer limits (`maxCount: 1`), and 2 GB storage quota.
+  - **Auth, Sessions & Legacy Guard**: Fail-closed `NODE_ENV`, pinned JWT `HS256`, `admins.token_version` revocation on logout/password/role change, `2h` default JWT lifetime, removed hardcoded `admin123` seed password, added production legacy-password startup/login guard (`backend/src/utils/adminGuard.js`), offline `npm run admin:reset-password` CLI, and Change Password UI in `SettingsPage.tsx`.
+  - **CSRF & Registration Hardening**: `SameSite=Lax` default (prod blocks `none` without explicit opt-in), removed `express.urlencoded()`, double-submit `utycc_csrf` / `X-CSRF-Token` + Origin checks on both `/api/admin/*` and `/api/register/*`, signed `httpOnly` `utycc_draft` cookie (`DRAFT_TOKEN_SECRET`, 24h TTL), pre-approved & returning identity lock at `/personal` and `/submit`, returning-student DOB + 6-digit email OTP (`returning_verification_otps`), and immediate PII scrubbing on submitted/expired drafts (`DRAFT_RETENTION_DAYS`).
+  - **Infrastructure & Frontend**: Configurable `TRUST_PROXY` (blocks `true` in prod), per-account login rate limiting, HTML-escaped emails with plain-text fallbacks, split dev/prod CSP + Font Awesome SRI, Express `SERVE_FRONTEND` + `deploy/nginx.conf.example`, and dark-mode contrast fix on `/admin/login`.
+- **Combined DB Migration Notes (`backend/schema.sql`)**:
+  - Re-run `cd backend && npm run db:migrate` (all statements idempotent): applies `students.hostel_photo_url`, `TIMESTAMPTZ` upgrades, `chk_students_payment_status`, `admins.token_version`, 24h `registration_drafts.expires_at` default, and `returning_verification_otps`.

@@ -9,11 +9,18 @@ export const MAJOR_LABELS = {
   AME: 'Advanced Materials Engineering',
 };
 
-export const ACADEMIC_YEARS = ['First Year', 'Second Year', 'Third Year', 'Fourth Year', 'Final Year'];
+export const ACADEMIC_YEARS = ['First Year', 'Second Year', 'Third Year', 'Fourth Year', 'Fifth Year', 'Final Year'];
 
-export const RACES = ['Bamar', 'Kayin', 'Kayah', 'Chin', 'Mon', 'Rakhine', 'Shan', 'Kayin(Karen)', 'Pa-O', 'Wa', 'Palaung', 'Rohingya', 'Lahu', 'Lisu', 'Akha', 'Longo', 'Danu', 'Palaung(Nung)', 'Kachin', 'Rakhine(Naga)', 'Other'];
+export const PAYMENT_STATUSES = ['pending', 'submitted', 'paid', 'rejected'];
+
+export const RACES = ['Bamar', 'Kayin', 'Kayah', 'Chin', 'Mon', 'Rakhine', 'Shan', 'Pa-O', 'Wa', 'Palaung', 'Rohingya', 'Lahu', 'Lisu', 'Akha', 'Danu', 'Kachin', 'Other'];
 
 export const RELIGIONS = ['Buddhist', 'Christian', 'Islam', 'Hindu', 'Other'];
+
+export function currentAcademicSession(now = new Date()) {
+  const y = now.getFullYear();
+  return now.getMonth() + 1 >= 6 ? `${y}-${y + 1}` : `${y - 1}-${y}`;
+}
 
 // Myanmar states & regions (used by the birthplace dropdowns)
 export const STATE_REGIONS = [
@@ -47,6 +54,11 @@ export function asyncHandler(fn) {
 // Space-insensitive comparison used for seat_no / names in verification
 export function normalize(s) {
   return String(s ?? '').replace(/\s+/g, '').trim();
+}
+
+const MYANMAR_DIGITS = '၀၁၂၃၄၅၆၇၈၉';
+export function myanmarDigitsToAscii(s) {
+  return String(s ?? '').replace(/[၀-၉]/g, ch => String(MYANMAR_DIGITS.indexOf(ch)));
 }
 
 export function nrcMatches(input, stored) {

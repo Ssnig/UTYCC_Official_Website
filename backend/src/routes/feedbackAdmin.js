@@ -2,6 +2,7 @@ import { Router } from 'express';
 import rateLimit from 'express-rate-limit';
 import { query } from '../db.js';
 import { ok, fail, asyncHandler, parsePositiveInt } from '../utils/helpers.js';
+import { validateBody, feedbackReplySchema } from '../utils/validate.js';
 import { requireAdmin } from '../middleware/auth.js';
 import { sendSupportReplyEmail } from '../services/email.js';
 
@@ -15,7 +16,7 @@ router.get('/', asyncHandler(async (req, res) => {
   const params = [];
   let where = '';
   if (q) {
-    params.push(`%${q}%`);
+    params.push(`%${String(q)}%`);
     where = `WHERE student_name ILIKE $1 OR student_email ILIKE $1 OR message ILIKE $1`;
   }
   const { rows } = await query(
@@ -23,18 +24,12 @@ router.get('/', asyncHandler(async (req, res) => {
   ok(res, { feedback: rows });
 }));
 
-// Reply to feedback — sends email (was support.php + send_email.php)
-router.post('/:id/reply', replyLimiter, asyncHandler(async (req, res) => {
+// Reply to feedback — sends email
+router.post('/:id/reply', replyLimiter, validateBody(feedbackReplySchema), asyncHandler(async (req, res) => {
   const id = parsePositiveInt(req.params.id);
   if (!id) return fail(res, 'Invalid feedback ID', 400);
-  const { reply_message, email_subject } = req.body || {};
-  if (typeof reply_message !== 'string' || !reply_message.trim() || reply_message.length > 10000) {
-    return fail(res, 'Reply message must be a non-empty string (max 10000 chars)', 422);
-  }
-  if (email_subject !== undefined && email_subject !== null && (typeof email_subject !== 'string' || email_subject.length > 200)) {
-    return fail(res, 'Email subject must be a string (max 200 chars)', 422);
-  }
 
+  const { reply_message, email_subject } = req.body;
   const { rows } = await query('SELECT * FROM feedback WHERE feedback_id=$1', [id]);
   const fb = rows[0];
   if (!fb) return fail(res, 'Feedback not found', 404);
@@ -43,7 +38,7 @@ router.post('/:id/reply', replyLimiter, asyncHandler(async (req, res) => {
 
   await query(
     'UPDATE feedback SET reply_message=$2, replied_at=now() WHERE feedback_id=$1',
-    [fb.feedback_id, reply_message.trim()]
+    [fb.feedback_id, reply_message]
   );
   ok(res, { message: 'Reply sent' });
 }));
@@ -51,6 +46,7 @@ router.post('/:id/reply', replyLimiter, asyncHandler(async (req, res) => {
 router.delete('/:id', asyncHandler(async (req, res) => {
   const id = parsePositiveInt(req.params.id);
   if (!id) return fail(res, 'Invalid feedback ID', 400);
+
   const { rowCount } = await query('DELETE FROM feedback WHERE feedback_id=$1', [id]);
   if (!rowCount) return fail(res, 'Not found', 404);
   ok(res, { message: 'Deleted' });
