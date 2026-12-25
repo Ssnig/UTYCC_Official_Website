@@ -16,16 +16,16 @@ async function isAuthorizedForDraftFile(req, storedPublicPath) {
   const draftId = verifyDraftCookie(req);
   if (!draftId) return false;
   const { rows } = await query(
-    "SELECT files, data FROM registration_drafts WHERE id = $1 AND status = 'in_progress' AND expires_at > now()",
+    "SELECT kind, files, data FROM registration_drafts WHERE id = $1 AND status = 'in_progress' AND expires_at > now()",
     [draftId]
   );
   if (!rows.length) return false;
-  const files = rows[0].files || {};
-  const data = rows[0].data || {};
+  const { kind, files = {}, data = {} } = rows[0];
+  // Only trust server-written draft.files and (for verified returning drafts) server-set student.photo_url.
+  // Never trust client-editable data.personal fields.
   const allowedPaths = new Set([
-    ...Object.values(files).filter((v) => typeof v === 'string'),
-    ...(typeof data?.student?.photo_url === 'string' ? [data.student.photo_url] : []),
-    ...(typeof data?.personal?.photo_url === 'string' ? [data.personal.photo_url] : []),
+    ...Object.values(files || {}).filter((v) => typeof v === 'string'),
+    ...(kind === 'returning' && typeof data?.student?.photo_url === 'string' ? [data.student.photo_url] : []),
   ]);
   return allowedPaths.has(storedPublicPath);
 }
