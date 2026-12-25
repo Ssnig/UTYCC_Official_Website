@@ -11,7 +11,7 @@ import { ensureCsrfCookie, requireCsrfProtection } from './middleware/csrf.js';
 import uploadsRoutes from './routes/uploads.js';
 
 import siteRoutes from './routes/site.js';
-import registerRoutes from './routes/register.js';
+import registerRoutes, { startDraftCleanupScheduler } from './routes/register.js';
 import feedbackRoutes from './routes/feedback.js';
 import adminAuthRoutes from './routes/adminAuth.js';
 import studentsRoutes from './routes/students.js';
@@ -82,4 +82,5 @@ app.use((err, _req, res, _next) => {
 app.listen(config.port, () => {
   console.log(`[backend] UTYCC API listening on http://localhost:${config.port}`);
   console.log(`[backend] env: ${config.nodeEnv} | uploads: ${uploadRoot}`);
+  startDraftCleanupScheduler();
 });

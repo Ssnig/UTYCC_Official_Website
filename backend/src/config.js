@@ -53,6 +53,7 @@ export const config = {
   jwtExpiresIn: process.env.JWT_EXPIRES_IN || '8h',
   draftTokenSecret: resolveSecret('DRAFT_TOKEN_SECRET'),
   maxFileSize: parseInt(process.env.MAX_FILE_SIZE || '5242880', 10),
+  maxUploadStorageBytes: parseInt(process.env.MAX_UPLOAD_STORAGE_BYTES || String(2 * 1024 * 1024 * 1024), 10),
   uploadDir: process.env.UPLOAD_DIR || fileURLToPath(new URL('../uploads/', import.meta.url)),
   smtp: {
     host: process.env.SMTP_HOST || '',

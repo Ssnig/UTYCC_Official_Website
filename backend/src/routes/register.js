@@ -3,8 +3,8 @@ import rateLimit from 'express-rate-limit';
 import { query, withTransaction } from '../db.js';
 import { ok, fail, asyncHandler, normalize, nrcMatches, MAJORS, ACADEMIC_YEARS, DOCUMENT_FIELDS, NRC_PENDING } from '../utils/helpers.js';
 import {
-  photoUpload, documentUpload, receiptUpload, publicPath,
-  validatePhotoFiles, validateDocumentFiles, validateReceiptFiles,
+  photoUpload, documentUpload, receiptUpload, publicPath, deleteUpload,
+  validatePhotoFiles, validateDocumentFiles, validateReceiptFiles, checkUploadQuota,
 } from '../middleware/upload.js';
 import { sendWelcomeEmail } from '../services/email.js';
 
@@ -18,14 +18,81 @@ const verifyLimiter = rateLimit({
   message: { success: false, error: 'Too many attempts. Please try again later.' },
 });
 
+const draftLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 120,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { success: false, error: 'Too many draft requests. Please slow down.' },
+});
+
+const draftUploadLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 40,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { success: false, error: 'Too many file uploads. Please try again later.' },
+});
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 // ---------- helpers ----------
 
 async function getDraft(id) {
+  if (!UUID_RE.test(String(id || ''))) return null;
   const { rows } = await query(
     "SELECT * FROM registration_drafts WHERE id = $1 AND status = 'in_progress' AND expires_at > now()",
     [id]
   );
   return rows[0] || null;
+}
+
+const requireActiveDraft = asyncHandler(async (req, res, next) => {
+  if (!UUID_RE.test(String(req.params.id || ''))) {
+    return fail(res, 'Invalid draft ID', 400);
+  }
+  const draft = await getDraft(req.params.id);
+  if (!draft) return fail(res, 'Draft not found or expired', 404);
+  req.draft = draft;
+  next();
+});
+
+const requireHostelEligible = (req, res, next) => {
+  if (req.draft?.data?.accommodation?.dormitory !== true) {
+    return fail(res, 'Hostel photo not required', 400);
+  }
+  next();
+};
+
+export async function cleanupExpiredDrafts() {
+  try {
+    const { rows } = await query(
+      `UPDATE registration_drafts
+       SET status = 'expired', updated_at = now()
+       WHERE status = 'in_progress' AND expires_at <= now()
+       RETURNING id, files, data`
+    );
+    for (const row of rows) {
+      const existingStudentPhoto = row.data?.student?.photo_url;
+      for (const filePath of Object.values(row.files || {})) {
+        if (typeof filePath === 'string' && filePath !== existingStudentPhoto) {
+          deleteUpload(filePath);
+        }
+      }
+    }
+    if (rows.length) {
+      console.log(`[cleanup] expired ${rows.length} stale registration draft(s) and removed their uploads`);
+    }
+  } catch (err) {
+    console.error('[cleanup] failed to clean expired drafts:', err.message);
+  }
+}
+
+export function startDraftCleanupScheduler(intervalMs = 60 * 60 * 1000) {
+  cleanupExpiredDrafts();
+  const timer = setInterval(cleanupExpiredDrafts, intervalMs);
+  timer.unref();
+  return timer;
 }
 
 async function saveDraft(draft, data, files) {
@@ -138,9 +205,10 @@ router.post('/verify-returning', verifyLimiter, asyncHandler(async (req, res) =>
 
 // ---------- draft state ----------
 
-router.get('/draft/:id', asyncHandler(async (req, res) => {
-  const draft = await getDraft(req.params.id);
-  if (!draft) return fail(res, 'Draft not found or expired', 404);
+router.use('/draft/:id', draftLimiter);
+
+router.get('/draft/:id', requireActiveDraft, asyncHandler(async (req, res) => {
+  const draft = req.draft;
   const data = draft.data || {};
   // Never expose raw file paths internals beyond what UI needs
   ok(res, {
@@ -152,35 +220,55 @@ router.get('/draft/:id', asyncHandler(async (req, res) => {
 }));
 
 // ---------- step 2: personal info ----------
-router.post('/draft/:id/personal', photoUpload.single('photo'), validatePhotoFiles, asyncHandler(async (req, res) => {
-  const draft = await getDraft(req.params.id);
-  if (!draft) return fail(res, 'Draft not found or expired', 404);
+router.post(
+  '/draft/:id/personal',
+  draftUploadLimiter,
+  requireActiveDraft,
+  checkUploadQuota,
+  photoUpload.single('photo'),
+  validatePhotoFiles,
+  asyncHandler(async (req, res) => {
+    const draft = req.draft;
+    const body = { ...req.body };
+    delete body.photo;
+    const data = { ...(draft.data || {}), personal: body };
+    const files = { ...(draft.files || {}) };
+    const existingStudentPhoto = draft.data?.student?.photo_url;
+    let fileToDelete = null;
 
-  const body = { ...req.body };
-  delete body.photo;
-  const data = { ...(draft.data || {}), personal: body };
-  const files = { ...(draft.files || {}) };
+    if (req.file) {
+      if (files.photo && files.photo !== existingStudentPhoto) {
+        fileToDelete = files.photo;
+      }
+      files.photo = publicPath(req.file, 'photos');
+    }
+    if (body.remove_photo === '1') {
+      if (files.photo && files.photo !== existingStudentPhoto) {
+        fileToDelete = files.photo;
+      }
+      delete files.photo;
+      delete data.personal.photo_url;
+    }
 
-  if (req.file) files.photo = publicPath(req.file, 'photos');
-  if (body.remove_photo === '1') { delete files.photo; delete data.personal.photo_url; }
+    const errors = validatePersonal(body);
+    if (!files.photo && draft.kind === 'new') errors.photo = 'required';
+    if (Object.keys(errors).length) {
+      // keep draft but report errors
+      await saveDraft(draft, data, files);
+      if (fileToDelete) deleteUpload(fileToDelete);
+      return fail(res, 'Validation failed', 422, { errors });
+    }
 
-  const errors = validatePersonal(body);
-  if (!files.photo && draft.kind === 'new') errors.photo = 'required';
-  if (Object.keys(errors).length) {
-    // keep draft but report errors
+    data.step = draft.kind === 'new' ? 'preferences' : 'accommodation';
     await saveDraft(draft, data, files);
-    return fail(res, 'Validation failed', 422, { errors });
-  }
-
-  data.step = draft.kind === 'new' ? 'preferences' : 'accommodation';
-  await saveDraft(draft, data, files);
-  ok(res, { step: data.step });
-}));
+    if (fileToDelete) deleteUpload(fileToDelete);
+    ok(res, { step: data.step });
+  })
+);
 
 // ---------- step 3: major preferences (new students only) ----------
-router.post('/draft/:id/preferences', asyncHandler(async (req, res) => {
-  const draft = await getDraft(req.params.id);
-  if (!draft) return fail(res, 'Draft not found or expired', 404);
+router.post('/draft/:id/preferences', requireActiveDraft, asyncHandler(async (req, res) => {
+  const draft = req.draft;
   if (draft.kind !== 'new') return fail(res, 'Not applicable', 400);
 
   const prefs = [1, 2, 3, 4, 5].map(i => String(req.body?.[`preference${i}`] || '').toUpperCase());
@@ -195,9 +283,8 @@ router.post('/draft/:id/preferences', asyncHandler(async (req, res) => {
 }));
 
 // ---------- step 4: accommodation ----------
-router.post('/draft/:id/accommodation', asyncHandler(async (req, res) => {
-  const draft = await getDraft(req.params.id);
-  if (!draft) return fail(res, 'Draft not found or expired', 404);
+router.post('/draft/:id/accommodation', requireActiveDraft, asyncHandler(async (req, res) => {
+  const draft = req.draft;
 
   const dormitory = String(req.body?.dormitory ?? '');
   if (!['0', '1'].includes(dormitory)) return fail(res, 'Please select an option', 422);
@@ -208,55 +295,86 @@ router.post('/draft/:id/accommodation', asyncHandler(async (req, res) => {
 }));
 
 // ---------- step 5: hostel photo (only if dormitory = yes) ----------
-router.post('/draft/:id/hostel-photo', photoUpload.single('student_photo'), validatePhotoFiles, asyncHandler(async (req, res) => {
-  const draft = await getDraft(req.params.id);
-  if (!draft) return fail(res, 'Draft not found or expired', 404);
-  if (draft.data?.accommodation?.dormitory !== true) return fail(res, 'Hostel photo not required', 400);
-  if (!req.file) return fail(res, 'Photo is required', 422);
+router.post(
+  '/draft/:id/hostel-photo',
+  draftUploadLimiter,
+  requireActiveDraft,
+  requireHostelEligible,
+  checkUploadQuota,
+  photoUpload.single('student_photo'),
+  validatePhotoFiles,
+  asyncHandler(async (req, res) => {
+    const draft = req.draft;
+    if (!req.file) return fail(res, 'Photo is required', 422);
 
-  const files = { ...(draft.files || {}), hostel_photo: publicPath(req.file, 'photos') };
-  const data = { ...(draft.data || {}), step: 'documents' };
-  await saveDraft(draft, data, files);
-  ok(res, { step: 'documents' });
-}));
+    const oldHostelPhoto = draft.files?.hostel_photo;
+    const files = { ...(draft.files || {}), hostel_photo: publicPath(req.file, 'photos') };
+    const data = { ...(draft.data || {}), step: 'documents' };
+    await saveDraft(draft, data, files);
+    if (oldHostelPhoto) deleteUpload(oldHostelPhoto);
+    ok(res, { step: 'documents' });
+  })
+);
 
 // ---------- step 6: documents (11 files) ----------
-router.post('/draft/:id/documents', documentUpload.fields(DOCUMENT_FIELDS.map(f => ({ name: f }))), validateDocumentFiles, asyncHandler(async (req, res) => {
-  const draft = await getDraft(req.params.id);
-  if (!draft) return fail(res, 'Draft not found or expired', 404);
+router.post(
+  '/draft/:id/documents',
+  draftUploadLimiter,
+  requireActiveDraft,
+  checkUploadQuota,
+  documentUpload.fields(DOCUMENT_FIELDS.map(f => ({ name: f, maxCount: 1 }))),
+  validateDocumentFiles,
+  asyncHandler(async (req, res) => {
+    const draft = req.draft;
 
-  const files = { ...(draft.files || {}) };
-  const errors = {};
-  for (const field of DOCUMENT_FIELDS) {
-    const f = req.files?.[field]?.[0];
-    if (f) files[field] = publicPath(f, 'documents');
-    else if (!files[field]) errors[field] = 'required';
-  }
-  if (Object.keys(errors).length) {
-    await saveDraft(draft, draft.data, files);
-    return fail(res, 'All 11 documents are required', 422, { errors });
-  }
+    const files = { ...(draft.files || {}) };
+    const replacedFiles = [];
+    const errors = {};
+    for (const field of DOCUMENT_FIELDS) {
+      const f = req.files?.[field]?.[0];
+      if (f) {
+        if (files[field]) replacedFiles.push(files[field]);
+        files[field] = publicPath(f, 'documents');
+      } else if (!files[field]) {
+        errors[field] = 'required';
+      }
+    }
+    if (Object.keys(errors).length) {
+      await saveDraft(draft, draft.data, files);
+      for (const oldPath of replacedFiles) deleteUpload(oldPath);
+      return fail(res, 'All 11 documents are required', 422, { errors });
+    }
 
-  const data = { ...(draft.data || {}), step: 'payment' };
-  await saveDraft(draft, data, files);
-  ok(res, { step: 'payment' });
-}));
+    const data = { ...(draft.data || {}), step: 'payment' };
+    await saveDraft(draft, data, files);
+    for (const oldPath of replacedFiles) deleteUpload(oldPath);
+    ok(res, { step: 'payment' });
+  })
+);
 
 // ---------- step 7: payment ----------
-router.post('/draft/:id/payment/receipt', receiptUpload.single('receipt'), validateReceiptFiles, asyncHandler(async (req, res) => {
-  const draft = await getDraft(req.params.id);
-  if (!draft) return fail(res, 'Draft not found or expired', 404);
-  if (!req.file) return fail(res, 'Receipt file is required', 422);
+router.post(
+  '/draft/:id/payment/receipt',
+  draftUploadLimiter,
+  requireActiveDraft,
+  checkUploadQuota,
+  receiptUpload.single('receipt'),
+  validateReceiptFiles,
+  asyncHandler(async (req, res) => {
+    const draft = req.draft;
+    if (!req.file) return fail(res, 'Receipt file is required', 422);
 
-  const files = { ...(draft.files || {}), payment_receipt: publicPath(req.file, 'receipts') };
-  const data = { ...(draft.data || {}), payment_choice: 'paid', step: 'review' };
-  await saveDraft(draft, data, files);
-  ok(res, { step: 'review', payment_choice: 'paid' });
-}));
+    const oldReceipt = draft.files?.payment_receipt;
+    const files = { ...(draft.files || {}), payment_receipt: publicPath(req.file, 'receipts') };
+    const data = { ...(draft.data || {}), payment_choice: 'paid', step: 'review' };
+    await saveDraft(draft, data, files);
+    if (oldReceipt) deleteUpload(oldReceipt);
+    ok(res, { step: 'review', payment_choice: 'paid' });
+  })
+);
 
-router.post('/draft/:id/payment-choice', asyncHandler(async (req, res) => {
-  const draft = await getDraft(req.params.id);
-  if (!draft) return fail(res, 'Draft not found or expired', 404);
+router.post('/draft/:id/payment-choice', requireActiveDraft, asyncHandler(async (req, res) => {
+  const draft = req.draft;
   const choice = String(req.body?.choice || '');
   if (!['paid', 'later'].includes(choice)) return fail(res, 'Invalid payment choice', 422);
   if (choice === 'paid' && !draft.files?.payment_receipt) {
@@ -268,9 +386,8 @@ router.post('/draft/:id/payment-choice', asyncHandler(async (req, res) => {
 }));
 
 // ---------- final submit ----------
-router.post('/draft/:id/submit', asyncHandler(async (req, res) => {
-  const draft = await getDraft(req.params.id);
-  if (!draft) return fail(res, 'Draft not found or expired', 404);
+router.post('/draft/:id/submit', requireActiveDraft, asyncHandler(async (req, res) => {
+  const draft = req.draft;
 
   const data = draft.data || {};
   const files = draft.files || {};

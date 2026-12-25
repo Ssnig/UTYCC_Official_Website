@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { query, withTransaction } from '../db.js';
 import { ok, fail, asyncHandler, DOCUMENT_FIELDS } from '../utils/helpers.js';
 import { requireAdmin } from '../middleware/auth.js';
-import { photoUpload, publicPath, deleteUpload, validatePhotoFiles } from '../middleware/upload.js';
+import { photoUpload, publicPath, deleteUpload, validatePhotoFiles, checkUploadQuota } from '../middleware/upload.js';
 import { sendWelcomeEmail, sendRejectionEmail } from '../services/email.js';
 
 const router = Router();
@@ -71,7 +71,7 @@ router.get('/:id', asyncHandler(async (req, res) => {
 }));
 
 // Create student manually (was api.php?action=add)
-router.post('/', photoUpload.single('student_photo'), validatePhotoFiles, asyncHandler(async (req, res) => {
+router.post('/', checkUploadQuota, photoUpload.single('student_photo'), validatePhotoFiles, asyncHandler(async (req, res) => {
   const b = req.body || {};
   if (!b.student_name_mm || !b.seat_no || !b.student_nrc) {
     return fail(res, 'student_name_mm, seat_no and student_nrc are required', 422);
@@ -100,12 +100,19 @@ router.post('/', photoUpload.single('student_photo'), validatePhotoFiles, asyncH
 }));
 
 // Update student (was api.php?action=update)
-router.put('/:id', photoUpload.single('student_photo'), validatePhotoFiles, asyncHandler(async (req, res) => {
+router.put('/:id', checkUploadQuota, photoUpload.single('student_photo'), validatePhotoFiles, asyncHandler(async (req, res) => {
   const id = parseInt(req.params.id, 10);
   const b = req.body || {};
   const photo = req.file ? publicPath(req.file, 'photos') : null;
+  let oldPhotoToDelete = null;
 
   const result = await withTransaction(async (client) => {
+    if (photo) {
+      const prev = await client.query('SELECT photo_url FROM students WHERE student_id = $1', [id]);
+      if (prev.rows[0]?.photo_url && prev.rows[0].photo_url !== photo) {
+        oldPhotoToDelete = prev.rows[0].photo_url;
+      }
+    }
     const upd = await client.query(
       `UPDATE students SET
          year=$2, academic_year=$3, seat_no=$4, entry_year=$5, student_email=$6,
@@ -146,7 +153,11 @@ router.put('/:id', photoUpload.single('student_photo'), validatePhotoFiles, asyn
     return upd.rows[0];
   });
 
-  if (!result) return fail(res, 'Student not found', 404);
+  if (!result) {
+    if (photo) deleteUpload(photo);
+    return fail(res, 'Student not found', 404);
+  }
+  if (oldPhotoToDelete) deleteUpload(oldPhotoToDelete);
   ok(res, { student_id: result.student_id });
 }));
 

@@ -119,13 +119,76 @@ export const validateReceiptFiles = validateUploadedFiles(RECEIPT_MIMES);
 export const validateResultFiles = validateUploadedFiles(IMAGE_MIMES);
 export const validateActivityFiles = validateUploadedFiles(IMAGE_MIMES);
 
-const limits = { fileSize: config.maxFileSize };
+const FIELD_SIZE_LIMIT = 64 * 1024; // 64KB max per non-file form field
 
-export const photoUpload = multer({ storage: makeStorage('photos'), fileFilter: fileFilter(IMAGE_MIMES), limits });
-export const documentUpload = multer({ storage: makeStorage('documents'), fileFilter: fileFilter(DOC_MIMES), limits });
-export const receiptUpload = multer({ storage: makeStorage('receipts'), fileFilter: fileFilter(RECEIPT_MIMES), limits });
-export const resultUpload = multer({ storage: makeStorage('results'), fileFilter: fileFilter(IMAGE_MIMES), limits });
-export const activityUpload = multer({ storage: makeStorage('activities'), fileFilter: fileFilter(IMAGE_MIMES), limits });
+export const photoUpload = multer({
+  storage: makeStorage('photos'),
+  fileFilter: fileFilter(IMAGE_MIMES),
+  limits: { fileSize: config.maxFileSize, files: 1, fields: 60, fieldSize: FIELD_SIZE_LIMIT },
+});
+export const documentUpload = multer({
+  storage: makeStorage('documents'),
+  fileFilter: fileFilter(DOC_MIMES),
+  limits: { fileSize: config.maxFileSize, files: 11, fields: 20, fieldSize: FIELD_SIZE_LIMIT },
+});
+export const receiptUpload = multer({
+  storage: makeStorage('receipts'),
+  fileFilter: fileFilter(RECEIPT_MIMES),
+  limits: { fileSize: config.maxFileSize, files: 1, fields: 10, fieldSize: FIELD_SIZE_LIMIT },
+});
+export const resultUpload = multer({
+  storage: makeStorage('results'),
+  fileFilter: fileFilter(IMAGE_MIMES),
+  limits: { fileSize: config.maxFileSize, files: 20, fields: 10, fieldSize: FIELD_SIZE_LIMIT },
+});
+export const activityUpload = multer({
+  storage: makeStorage('activities'),
+  fileFilter: fileFilter(IMAGE_MIMES),
+  limits: { fileSize: config.maxFileSize, files: 1, fields: 15, fieldSize: FIELD_SIZE_LIMIT },
+});
+
+let cachedStorageBytes = 0;
+let cachedStorageAt = 0;
+const STORAGE_CACHE_TTL_MS = 30_000;
+
+async function computeDirSizeBytes(dir) {
+  let total = 0;
+  let entries;
+  try {
+    entries = await fs.promises.readdir(dir, { withFileTypes: true });
+  } catch {
+    return 0;
+  }
+  for (const entry of entries) {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      total += await computeDirSizeBytes(full);
+    } else if (entry.isFile()) {
+      const st = await fs.promises.stat(full).catch(() => null);
+      if (st) total += st.size;
+    }
+  }
+  return total;
+}
+
+export async function checkUploadQuota(_req, res, next) {
+  try {
+    const now = Date.now();
+    if (now - cachedStorageAt > STORAGE_CACHE_TTL_MS) {
+      cachedStorageBytes = await computeDirSizeBytes(config.uploadDir);
+      cachedStorageAt = now;
+    }
+    if (cachedStorageBytes >= config.maxUploadStorageBytes) {
+      return res.status(507).json({
+        success: false,
+        error: 'Upload storage quota exceeded. Please contact an administrator.',
+      });
+    }
+    return next();
+  } catch (err) {
+    return next(err);
+  }
+}
 
 export const ALLOWED_SUBDIRS = new Set(['photos', 'documents', 'receipts', 'results', 'activities']);
 const SAFE_FILENAME_RE = /^[A-Za-z0-9._-]+$/;
