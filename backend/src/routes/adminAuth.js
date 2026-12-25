@@ -3,6 +3,8 @@ import bcrypt from 'bcryptjs';
 import rateLimit from 'express-rate-limit';
 import { query } from '../db.js';
 import { ok, fail, asyncHandler } from '../utils/helpers.js';
+import { config } from '../config.js';
+import { isLegacyDefaultPassword } from '../utils/adminGuard.js';
 import {
   signAdminToken, setAuthCookie, clearAuthCookie,
   requireAdmin, resolveAdminFromRequest, bumpAdminTokenVersion,
@@ -42,6 +44,14 @@ router.post('/login', requireSameOriginJson, loginLimiter, loginAccountLimiter, 
   if (!admin || !(await bcrypt.compare(password, admin.password))) {
     return fail(res, 'Invalid username or password', 401);
   }
+  const usingDefaultPassword = isLegacyDefaultPassword(password);
+  if (usingDefaultPassword && config.isProd) {
+    return fail(
+      res,
+      'Legacy default password is disabled in production. Rotate it with `npm run admin:reset-password`.',
+      403
+    );
+  }
 
   const { rows: superRows } = await query('SELECT 1 FROM super_admins WHERE super_admin_id = $1', [admin.id]);
   const isSuper = superRows.length > 0;
@@ -53,7 +63,11 @@ router.post('/login', requireSameOriginJson, loginLimiter, loginAccountLimiter, 
   });
   setAuthCookie(res, token);
   const csrfToken = issueCsrfCookie(res);
-  ok(res, { admin: { id: admin.id, user: admin.admin_user, isSuperAdmin: isSuper }, csrfToken });
+  ok(res, {
+    admin: { id: admin.id, user: admin.admin_user, isSuperAdmin: isSuper },
+    csrfToken,
+    ...(usingDefaultPassword ? { mustChangePassword: true } : {}),
+  });
 }));
 
 router.post('/logout', requireCsrfProtection, asyncHandler(async (req, res) => {

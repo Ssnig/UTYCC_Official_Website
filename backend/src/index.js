@@ -7,6 +7,7 @@ import path from 'node:path';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { config } from './config.js';
+import { enforceLegacyAdminGuard } from './utils/adminGuard.js';
 import { ensureCsrfCookie, requireCsrfProtection } from './middleware/csrf.js';
 import uploadsRoutes from './routes/uploads.js';
 
@@ -83,4 +84,7 @@ app.listen(config.port, () => {
   console.log(`[backend] UTYCC API listening on http://localhost:${config.port}`);
   console.log(`[backend] env: ${config.nodeEnv} | uploads: ${uploadRoot}`);
   startDraftCleanupScheduler();
+  enforceLegacyAdminGuard().catch((err) => {
+    console.error('[security] Legacy admin check failed:', err.message);
+  });
 });
