@@ -34,6 +34,19 @@ function extractToken(req) {
   return null;
 }
 
+export async function resolveAdminFromRequest(req) {
+  const token = extractToken(req);
+  if (!token) return null;
+  try {
+    const payload = jwt.verify(token, config.jwtSecret);
+    const { rows } = await query('SELECT id, admin_user FROM admins WHERE id = $1', [payload.id]);
+    if (!rows.length) return null;
+    return { id: rows[0].id, user: rows[0].admin_user, isSuperAdmin: !!payload.super };
+  } catch {
+    return null;
+  }
+}
+
 export async function requireAdmin(req, res, next) {
   try {
     const token = extractToken(req);

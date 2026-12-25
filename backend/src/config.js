@@ -11,6 +11,7 @@ export const config = {
   databaseUrl: process.env.DATABASE_URL || 'postgres://postgres:root@localhost:5432/utycc',
   jwtSecret: process.env.JWT_SECRET || 'dev-only-secret-change-me',
   jwtExpiresIn: process.env.JWT_EXPIRES_IN || '8h',
+  draftTokenSecret: process.env.DRAFT_TOKEN_SECRET || 'dev-only-draft-secret-change-me',
   maxFileSize: parseInt(process.env.MAX_FILE_SIZE || '5242880', 10),
   uploadDir: process.env.UPLOAD_DIR || fileURLToPath(new URL('../uploads/', import.meta.url)),
   smtp: {
