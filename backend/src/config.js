@@ -48,6 +48,17 @@ function resolveTrustProxy() {
   return raw; // e.g., 'loopback', CIDR, or proxy IP list
 }
 
+function parseDurationMs(expr, fallbackMs) {
+  const m = String(expr || '').trim().match(/^(\d+)\s*(ms|s|m|h|d)$/i);
+  if (!m) return fallbackMs;
+  const n = parseInt(m[1], 10);
+  const unit = m[2].toLowerCase();
+  const mult = { ms: 1, s: 1000, m: 60_000, h: 3_600_000, d: 86_400_000 }[unit];
+  return n * mult;
+}
+
+const jwtExpiresIn = process.env.JWT_EXPIRES_IN || '2h';
+
 export const config = {
   port: parseInt(process.env.PORT || '4000', 10),
   nodeEnv,
@@ -59,7 +70,8 @@ export const config = {
     .split(',').map(s => s.trim()).filter(Boolean),
   databaseUrl: resolveDatabaseUrl(),
   jwtSecret: resolveSecret('JWT_SECRET'),
-  jwtExpiresIn: process.env.JWT_EXPIRES_IN || '8h',
+  jwtExpiresIn,
+  jwtMaxAgeMs: parseDurationMs(jwtExpiresIn, 2 * 60 * 60 * 1000),
   draftTokenSecret: resolveSecret('DRAFT_TOKEN_SECRET'),
   draftTtlHours: Math.max(1, Math.min(parseInt(process.env.DRAFT_TTL_HOURS || '24', 10) || 24, 168)),
   maxFileSize: parseInt(process.env.MAX_FILE_SIZE || '5242880', 10),

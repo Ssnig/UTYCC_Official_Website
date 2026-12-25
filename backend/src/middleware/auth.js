@@ -16,18 +16,24 @@ export function signAdminToken(admin) {
   );
 }
 
-export function setAuthCookie(res, token) {
-  res.cookie(COOKIE_NAME, token, {
+function baseAuthCookieOptions() {
+  return {
     httpOnly: true,
     sameSite: config.cookieSameSite,
     secure: config.isProd || config.cookieSameSite === 'none',
-    maxAge: 8 * 60 * 60 * 1000,
     path: '/',
+  };
+}
+
+export function setAuthCookie(res, token) {
+  res.cookie(COOKIE_NAME, token, {
+    ...baseAuthCookieOptions(),
+    maxAge: config.jwtMaxAgeMs,
   });
 }
 
 export function clearAuthCookie(res) {
-  res.clearCookie(COOKIE_NAME, { path: '/' });
+  res.clearCookie(COOKIE_NAME, baseAuthCookieOptions());
 }
 
 function extractToken(req) {

@@ -3,7 +3,10 @@ import bcrypt from 'bcryptjs';
 import rateLimit from 'express-rate-limit';
 import { query } from '../db.js';
 import { ok, fail, asyncHandler } from '../utils/helpers.js';
-import { signAdminToken, setAuthCookie, clearAuthCookie, requireAdmin } from '../middleware/auth.js';
+import {
+  signAdminToken, setAuthCookie, clearAuthCookie,
+  requireAdmin, resolveAdminFromRequest, bumpAdminTokenVersion,
+} from '../middleware/auth.js';
 import { issueCsrfCookie, ensureCsrfCookie, requireSameOriginJson, requireCsrfProtection } from '../middleware/csrf.js';
 
 const router = Router();
@@ -53,10 +56,14 @@ router.post('/login', requireSameOriginJson, loginLimiter, loginAccountLimiter, 
   ok(res, { admin: { id: admin.id, user: admin.admin_user, isSuperAdmin: isSuper }, csrfToken });
 }));
 
-router.post('/logout', requireCsrfProtection, (_req, res) => {
+router.post('/logout', requireCsrfProtection, asyncHandler(async (req, res) => {
+  const admin = await resolveAdminFromRequest(req);
+  if (admin) {
+    await bumpAdminTokenVersion(admin.id);
+  }
   clearAuthCookie(res);
   ok(res, { message: 'Logged out' });
-});
+}));
 
 router.get('/me', requireAdmin, (req, res) => {
   ensureCsrfCookie(req, res);
