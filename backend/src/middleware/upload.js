@@ -35,15 +35,40 @@ export const receiptUpload = multer({ storage: makeStorage('receipts'), fileFilt
 export const resultUpload = multer({ storage: makeStorage('results'), fileFilter: fileFilter(IMAGE_MIMES), limits });
 export const activityUpload = multer({ storage: makeStorage('activities'), fileFilter: fileFilter(IMAGE_MIMES), limits });
 
+export const ALLOWED_SUBDIRS = new Set(['photos', 'documents', 'receipts', 'results', 'activities']);
+const SAFE_FILENAME_RE = /^[A-Za-z0-9._-]+$/;
+
+/**
+ * Safely resolve a stored upload URL/path (`/uploads/<subdir>/<filename>`) to an
+ * absolute filesystem path inside `config.uploadDir`. Returns `null` if invalid or
+ * attempting path traversal.
+ */
+export function resolveUploadPath(publicPathStr) {
+  if (typeof publicPathStr !== 'string') return null;
+  const trimmed = publicPathStr.trim();
+  const match = trimmed.match(/^\/?(?:api\/)?uploads\/([^/]+)\/([^/]+)$/);
+  if (!match) return null;
+
+  const [, subdir, filename] = match;
+  if (!ALLOWED_SUBDIRS.has(subdir)) return null;
+  if (!filename || filename === '.' || filename === '..' || !SAFE_FILENAME_RE.test(filename)) return null;
+
+  const baseDir = path.resolve(config.uploadDir, subdir);
+  const absPath = path.resolve(baseDir, filename);
+  if (!absPath.startsWith(baseDir + path.sep)) return null;
+
+  return { subdir, filename, absPath };
+}
+
 // Map an uploaded file to a public URL path
 export function publicPath(file, subdir) {
   if (!file) return null;
   return `/uploads/${subdir}/${path.basename(file.path)}`;
 }
 
-// Best-effort deletion of an uploaded file given its public path
+// Best-effort deletion of an uploaded file given its stored URL path
 export function deleteUpload(publicPathStr) {
-  if (!publicPathStr || !publicPathStr.startsWith('/uploads/')) return;
-  const abs = path.join(config.uploadDir, path.basename(publicPathStr));
-  fs.promises.unlink(abs).catch(() => {});
+  const resolved = resolveUploadPath(publicPathStr);
+  if (!resolved) return;
+  fs.promises.unlink(resolved.absPath).catch(() => {});
 }
