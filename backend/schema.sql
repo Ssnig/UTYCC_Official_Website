@@ -130,11 +130,14 @@ CREATE TABLE IF NOT EXISTS stats_settings (
 );
 
 CREATE TABLE IF NOT EXISTS admins (
-    id          SERIAL PRIMARY KEY,
-    admin_user  VARCHAR(50) UNIQUE NOT NULL,
-    password    VARCHAR(255) NOT NULL,          -- bcrypt hash
-    created_at  TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    id            SERIAL PRIMARY KEY,
+    admin_user    VARCHAR(50) UNIQUE NOT NULL,
+    password      VARCHAR(255) NOT NULL,          -- bcrypt hash
+    token_version INTEGER NOT NULL DEFAULT 1,
+    created_at    TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
+
+ALTER TABLE admins ADD COLUMN IF NOT EXISTS token_version INTEGER NOT NULL DEFAULT 1;
 
 CREATE TABLE IF NOT EXISTS super_admins (
     super_admin_id INTEGER PRIMARY KEY REFERENCES admins(id) ON DELETE CASCADE

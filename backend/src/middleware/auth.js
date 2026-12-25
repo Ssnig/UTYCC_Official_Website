@@ -6,9 +6,13 @@ const COOKIE_NAME = 'utycc_admin';
 
 export function signAdminToken(admin) {
   return jwt.sign(
-    { id: admin.id, user: admin.admin_user, super: admin.is_super_admin === true },
+    {
+      id: admin.id,
+      user: admin.admin_user,
+      tv: Number(admin.token_version ?? 1),
+    },
     config.jwtSecret,
-    { expiresIn: config.jwtExpiresIn }
+    { algorithm: 'HS256', expiresIn: config.jwtExpiresIn }
   );
 }
 
@@ -34,31 +38,46 @@ function extractToken(req) {
   return null;
 }
 
+export async function bumpAdminTokenVersion(adminId) {
+  const { rows } = await query(
+    'UPDATE admins SET token_version = token_version + 1 WHERE id = $1 RETURNING token_version',
+    [adminId]
+  );
+  return rows[0]?.token_version ?? null;
+}
+
 export async function resolveAdminFromRequest(req) {
   const token = extractToken(req);
   if (!token) return null;
   try {
-    const payload = jwt.verify(token, config.jwtSecret);
-    const { rows } = await query('SELECT id, admin_user FROM admins WHERE id = $1', [payload.id]);
+    const payload = jwt.verify(token, config.jwtSecret, { algorithms: ['HS256'] });
+    if (!Number.isInteger(payload?.id) || !Number.isInteger(payload?.tv)) return null;
+    const { rows } = await query(
+      `SELECT a.id, a.admin_user, a.token_version,
+              EXISTS(SELECT 1 FROM super_admins sa WHERE sa.super_admin_id = a.id) AS is_super_admin
+       FROM admins a
+       WHERE a.id = $1`,
+      [payload.id]
+    );
     if (!rows.length) return null;
-    return { id: rows[0].id, user: rows[0].admin_user, isSuperAdmin: !!payload.super };
+    const row = rows[0];
+    if (row.token_version !== payload.tv) return null;
+    return {
+      id: row.id,
+      user: row.admin_user,
+      isSuperAdmin: row.is_super_admin === true,
+      tokenVersion: row.token_version,
+    };
   } catch {
     return null;
   }
 }
 
 export async function requireAdmin(req, res, next) {
-  try {
-    const token = extractToken(req);
-    if (!token) return res.status(401).json({ error: 'Authentication required' });
-    const payload = jwt.verify(token, config.jwtSecret);
-    const { rows } = await query('SELECT id, admin_user FROM admins WHERE id = $1', [payload.id]);
-    if (!rows.length) return res.status(401).json({ error: 'Account no longer exists' });
-    req.admin = { id: rows[0].id, user: rows[0].admin_user, isSuperAdmin: !!payload.super };
-    next();
-  } catch {
-    return res.status(401).json({ error: 'Invalid or expired session' });
-  }
+  const admin = await resolveAdminFromRequest(req);
+  if (!admin) return res.status(401).json({ error: 'Authentication required or session expired' });
+  req.admin = admin;
+  next();
 }
 
 export function requireSuperAdmin(req, res, next) {

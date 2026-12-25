@@ -1,17 +1,50 @@
 import 'dotenv/config';
+import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
+
+const nodeEnv = process.env.NODE_ENV || 'development';
+const isProd = nodeEnv === 'production';
+
+const PLACEHOLDER_RE = /change-me|dev-only|example|default|secret-here/i;
+
+function resolveSecret(envName) {
+  const val = (process.env[envName] || '').trim();
+  const isWeak = !val || val.length < 32 || PLACEHOLDER_RE.test(val);
+  if (isProd && isWeak) {
+    throw new Error(`[config] FATAL: ${envName} must be set to a strong random secret (>= 32 chars) in production.`);
+  }
+  if (!val) {
+    console.warn(`[config] WARNING: ${envName} is not set — generating an ephemeral per-boot secret for ${nodeEnv}.`);
+    return crypto.randomBytes(32).toString('hex');
+  }
+  if (isWeak) {
+    console.warn(`[config] WARNING: ${envName} looks weak or placeholder; set a >= 32-char random value before deploying.`);
+  }
+  return val;
+}
+
+function resolveDatabaseUrl() {
+  const val = (process.env.DATABASE_URL || '').trim();
+  if (!val) {
+    if (isProd) {
+      throw new Error('[config] FATAL: DATABASE_URL is required in production.');
+    }
+    throw new Error('[config] DATABASE_URL is not configured. Copy backend/.env.example to backend/.env and set DATABASE_URL.');
+  }
+  return val;
+}
 
 export const config = {
   port: parseInt(process.env.PORT || '4000', 10),
-  nodeEnv: process.env.NODE_ENV || 'development',
-  isProd: process.env.NODE_ENV === 'production',
+  nodeEnv,
+  isProd,
   clientUrl: process.env.CLIENT_URL || 'http://localhost:5173',
   corsOrigins: (process.env.CORS_ORIGINS || process.env.CLIENT_URL || 'http://localhost:5173')
     .split(',').map(s => s.trim()).filter(Boolean),
-  databaseUrl: process.env.DATABASE_URL || 'postgres://postgres:root@localhost:5432/utycc',
-  jwtSecret: process.env.JWT_SECRET || 'dev-only-secret-change-me',
+  databaseUrl: resolveDatabaseUrl(),
+  jwtSecret: resolveSecret('JWT_SECRET'),
   jwtExpiresIn: process.env.JWT_EXPIRES_IN || '8h',
-  draftTokenSecret: process.env.DRAFT_TOKEN_SECRET || 'dev-only-draft-secret-change-me',
+  draftTokenSecret: resolveSecret('DRAFT_TOKEN_SECRET'),
   maxFileSize: parseInt(process.env.MAX_FILE_SIZE || '5242880', 10),
   uploadDir: process.env.UPLOAD_DIR || fileURLToPath(new URL('../uploads/', import.meta.url)),
   smtp: {

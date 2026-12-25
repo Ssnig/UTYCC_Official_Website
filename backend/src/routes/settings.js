@@ -2,7 +2,7 @@ import { Router } from 'express';
 import bcrypt from 'bcryptjs';
 import { query } from '../db.js';
 import { ok, fail, asyncHandler } from '../utils/helpers.js';
-import { requireAdmin, requireSuperAdmin } from '../middleware/auth.js';
+import { requireAdmin, requireSuperAdmin, bumpAdminTokenVersion } from '../middleware/auth.js';
 
 const router = Router();
 router.use(requireAdmin);
@@ -56,6 +56,24 @@ router.post('/admins', requireSuperAdmin, asyncHandler(async (req, res) => {
     if (err.code === '23505') return fail(res, 'Username already exists', 409);
     throw err;
   }
+}));
+
+router.put('/admins/:id/role', requireSuperAdmin, asyncHandler(async (req, res) => {
+  const id = parseInt(req.params.id, 10);
+  if (!Number.isInteger(id) || id <= 0) return fail(res, 'Invalid admin ID', 400);
+  if (id === req.admin.id) return fail(res, 'You cannot change your own super-admin role', 400);
+
+  const isSuper = Boolean(req.body?.is_super_admin);
+  const { rows } = await query('SELECT id FROM admins WHERE id = $1', [id]);
+  if (!rows.length) return fail(res, 'Admin not found', 404);
+
+  if (isSuper) {
+    await query('INSERT INTO super_admins (super_admin_id) VALUES ($1) ON CONFLICT DO NOTHING', [id]);
+  } else {
+    await query('DELETE FROM super_admins WHERE super_admin_id = $1', [id]);
+  }
+  await bumpAdminTokenVersion(id);
+  ok(res, { message: 'Admin privileges updated; existing sessions revoked' });
 }));
 
 router.delete('/admins/:id', requireSuperAdmin, asyncHandler(async (req, res) => {
