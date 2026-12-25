@@ -46,4 +46,47 @@ router.get('/me', requireAdmin, (req, res) => {
   ok(res, { admin: req.admin });
 });
 
+const passwordChangeLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 10,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { success: false, error: 'Too many password change attempts. Please try again later.' },
+});
+
+router.post('/change-password', requireAdmin, passwordChangeLimiter, asyncHandler(async (req, res) => {
+  const { currentPassword, newPassword } = req.body || {};
+  if (typeof currentPassword !== 'string' || typeof newPassword !== 'string' || !currentPassword || !newPassword) {
+    return fail(res, 'Current password and new password are required', 422);
+  }
+  if (newPassword.length < 8 || newPassword.length > 128) {
+    return fail(res, 'New password must be between 8 and 128 characters', 422);
+  }
+  if (newPassword === currentPassword) {
+    return fail(res, 'New password must be different from your current password', 422);
+  }
+
+  const { rows } = await query('SELECT id, admin_user, password FROM admins WHERE id = $1', [req.admin.id]);
+  const admin = rows[0];
+  if (!admin) return fail(res, 'Account not found', 404);
+
+  const matches = await bcrypt.compare(currentPassword, admin.password);
+  if (!matches) return fail(res, 'Current password is incorrect', 401);
+
+  const hash = await bcrypt.hash(newPassword, 12);
+  const { rows: updated } = await query(
+    'UPDATE admins SET password = $2, token_version = token_version + 1 WHERE id = $1 RETURNING token_version',
+    [admin.id, hash]
+  );
+
+  // Re-issue a fresh session cookie with the incremented token_version so other sessions are revoked
+  const freshToken = signAdminToken({
+    id: admin.id,
+    admin_user: admin.admin_user,
+    token_version: updated[0].token_version,
+  });
+  setAuthCookie(res, freshToken);
+  ok(res, { message: 'Password updated successfully' });
+}));
+
 export default router;

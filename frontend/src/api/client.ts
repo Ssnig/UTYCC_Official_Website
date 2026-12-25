@@ -83,6 +83,8 @@ export const adminApi = {
   login: (username: string, password: string) => api.post('/admin/auth/login', { username, password }),
   logout: () => api.post('/admin/auth/logout'),
   me: () => api.get('/admin/auth/me'),
+  changePassword: (data: { currentPassword: string; newPassword: string }) =>
+    api.post('/admin/auth/change-password', data),
   students: (params: Record<string, string>) => {
     const qs = new URLSearchParams(params).toString();
     return api.get(`/admin/students${qs ? `?${qs}` : ''}`);
