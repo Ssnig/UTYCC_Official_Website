@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { query, withTransaction } from '../db.js';
 import { ok, fail, asyncHandler, DOCUMENT_FIELDS } from '../utils/helpers.js';
 import { requireAdmin } from '../middleware/auth.js';
-import { photoUpload, publicPath, deleteUpload } from '../middleware/upload.js';
+import { photoUpload, publicPath, deleteUpload, validatePhotoFiles } from '../middleware/upload.js';
 import { sendWelcomeEmail, sendRejectionEmail } from '../services/email.js';
 
 const router = Router();
@@ -71,7 +71,7 @@ router.get('/:id', asyncHandler(async (req, res) => {
 }));
 
 // Create student manually (was api.php?action=add)
-router.post('/', photoUpload.single('student_photo'), asyncHandler(async (req, res) => {
+router.post('/', photoUpload.single('student_photo'), validatePhotoFiles, asyncHandler(async (req, res) => {
   const b = req.body || {};
   if (!b.student_name_mm || !b.seat_no || !b.student_nrc) {
     return fail(res, 'student_name_mm, seat_no and student_nrc are required', 422);
@@ -100,7 +100,7 @@ router.post('/', photoUpload.single('student_photo'), asyncHandler(async (req, r
 }));
 
 // Update student (was api.php?action=update)
-router.put('/:id', photoUpload.single('student_photo'), asyncHandler(async (req, res) => {
+router.put('/:id', photoUpload.single('student_photo'), validatePhotoFiles, asyncHandler(async (req, res) => {
   const id = parseInt(req.params.id, 10);
   const b = req.body || {};
   const photo = req.file ? publicPath(req.file, 'photos') : null;

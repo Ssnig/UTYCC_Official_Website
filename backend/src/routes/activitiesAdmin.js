@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { query } from '../db.js';
 import { ok, fail, asyncHandler } from '../utils/helpers.js';
 import { requireAdmin } from '../middleware/auth.js';
-import { activityUpload, publicPath, deleteUpload } from '../middleware/upload.js';
+import { activityUpload, publicPath, deleteUpload, validateActivityFiles } from '../middleware/upload.js';
 
 const router = Router();
 router.use(requireAdmin);
@@ -16,7 +16,7 @@ router.get('/', asyncHandler(async (_req, res) => {
 }));
 
 // Upload activity (was activity_api.php POST)
-router.post('/', activityUpload.single('image'), asyncHandler(async (req, res) => {
+router.post('/', activityUpload.single('image'), validateActivityFiles, asyncHandler(async (req, res) => {
   const { title_en, title_my, description_en, description_my, tag, activity_date } = req.body || {};
   if (!req.file) return fail(res, 'Image is required', 422);
   if (!title_en || !title_my) return fail(res, 'English and Myanmar titles are required', 422);

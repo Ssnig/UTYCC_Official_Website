@@ -2,7 +2,10 @@ import { Router } from 'express';
 import rateLimit from 'express-rate-limit';
 import { query, withTransaction } from '../db.js';
 import { ok, fail, asyncHandler, normalize, nrcMatches, MAJORS, ACADEMIC_YEARS, DOCUMENT_FIELDS, NRC_PENDING } from '../utils/helpers.js';
-import { photoUpload, documentUpload, receiptUpload, publicPath } from '../middleware/upload.js';
+import {
+  photoUpload, documentUpload, receiptUpload, publicPath,
+  validatePhotoFiles, validateDocumentFiles, validateReceiptFiles,
+} from '../middleware/upload.js';
 import { sendWelcomeEmail } from '../services/email.js';
 
 const router = Router();
@@ -149,7 +152,7 @@ router.get('/draft/:id', asyncHandler(async (req, res) => {
 }));
 
 // ---------- step 2: personal info ----------
-router.post('/draft/:id/personal', photoUpload.single('photo'), asyncHandler(async (req, res) => {
+router.post('/draft/:id/personal', photoUpload.single('photo'), validatePhotoFiles, asyncHandler(async (req, res) => {
   const draft = await getDraft(req.params.id);
   if (!draft) return fail(res, 'Draft not found or expired', 404);
 
@@ -205,7 +208,7 @@ router.post('/draft/:id/accommodation', asyncHandler(async (req, res) => {
 }));
 
 // ---------- step 5: hostel photo (only if dormitory = yes) ----------
-router.post('/draft/:id/hostel-photo', photoUpload.single('student_photo'), asyncHandler(async (req, res) => {
+router.post('/draft/:id/hostel-photo', photoUpload.single('student_photo'), validatePhotoFiles, asyncHandler(async (req, res) => {
   const draft = await getDraft(req.params.id);
   if (!draft) return fail(res, 'Draft not found or expired', 404);
   if (draft.data?.accommodation?.dormitory !== true) return fail(res, 'Hostel photo not required', 400);
@@ -218,7 +221,7 @@ router.post('/draft/:id/hostel-photo', photoUpload.single('student_photo'), asyn
 }));
 
 // ---------- step 6: documents (11 files) ----------
-router.post('/draft/:id/documents', documentUpload.fields(DOCUMENT_FIELDS.map(f => ({ name: f }))), asyncHandler(async (req, res) => {
+router.post('/draft/:id/documents', documentUpload.fields(DOCUMENT_FIELDS.map(f => ({ name: f }))), validateDocumentFiles, asyncHandler(async (req, res) => {
   const draft = await getDraft(req.params.id);
   if (!draft) return fail(res, 'Draft not found or expired', 404);
 
@@ -240,7 +243,7 @@ router.post('/draft/:id/documents', documentUpload.fields(DOCUMENT_FIELDS.map(f 
 }));
 
 // ---------- step 7: payment ----------
-router.post('/draft/:id/payment/receipt', receiptUpload.single('receipt'), asyncHandler(async (req, res) => {
+router.post('/draft/:id/payment/receipt', receiptUpload.single('receipt'), validateReceiptFiles, asyncHandler(async (req, res) => {
   const draft = await getDraft(req.params.id);
   if (!draft) return fail(res, 'Draft not found or expired', 404);
   if (!req.file) return fail(res, 'Receipt file is required', 422);

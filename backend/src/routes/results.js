@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { query } from '../db.js';
 import { ok, fail, asyncHandler } from '../utils/helpers.js';
 import { requireAdmin } from '../middleware/auth.js';
-import { resultUpload, publicPath, deleteUpload } from '../middleware/upload.js';
+import { resultUpload, publicPath, deleteUpload, validateResultFiles } from '../middleware/upload.js';
 
 const router = Router();
 router.use(requireAdmin);
@@ -22,7 +22,7 @@ router.get('/', asyncHandler(async (req, res) => {
 }));
 
 // Upload one or more result images (was Admin/upload.php)
-router.post('/', resultUpload.array('result_image', 20), asyncHandler(async (req, res) => {
+router.post('/', resultUpload.array('result_image', 20), validateResultFiles, asyncHandler(async (req, res) => {
   const { year, semester, major } = req.body || {};
   if (!year || !semester || !major) return fail(res, 'year, semester and major are required', 422);
   if (!MAJORS_SAFE.includes(String(major).toUpperCase())) return fail(res, 'Invalid major', 422);

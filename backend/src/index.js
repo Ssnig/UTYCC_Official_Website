@@ -7,6 +7,7 @@ import path from 'node:path';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { config } from './config.js';
+import { EXT_TO_MIME } from './middleware/upload.js';
 
 import siteRoutes from './routes/site.js';
 import registerRoutes from './routes/register.js';
@@ -40,7 +41,20 @@ fs.mkdirSync(uploadRoot, { recursive: true });
 for (const sub of ['photos', 'documents', 'receipts', 'results', 'activities']) {
   fs.mkdirSync(path.join(uploadRoot, sub), { recursive: true });
 }
-app.use('/uploads', express.static(uploadRoot, { maxAge: '7d', fallthrough: false }));
+app.use('/uploads', express.static(uploadRoot, {
+  maxAge: '7d',
+  fallthrough: false,
+  setHeaders: (res, filePath) => {
+    const ext = path.extname(filePath).toLowerCase();
+    const safeMime = EXT_TO_MIME[ext] || 'application/octet-stream';
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
+    res.setHeader('Content-Type', safeMime);
+    if (!safeMime.startsWith('image/')) {
+      res.setHeader('Content-Disposition', `attachment; filename="${path.basename(filePath)}"`);
+    }
+  },
+}));
 
 app.get('/api/health', (_req, res) => res.json({ status: 'ok', time: new Date().toISOString() }));
 
