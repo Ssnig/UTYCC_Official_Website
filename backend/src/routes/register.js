@@ -140,6 +140,83 @@ const MYANMAR_RE = /^[\u1000-\u109F\u1040-\u104F\s.,()'-]+$/u;
 const ENGLISH_RE = /^[A-Za-z\s.,'()-]+$/;
 const PHONE_RE = /^09\d{7,9}$/;
 
+const ALLOWED_PERSONAL_FIELDS = [
+  'year', 'academic_year', 'seat_no', 'entry_year', 'student_email',
+  'student_name_mm', 'student_name_en', 'student_race', 'student_religion',
+  'student_nrc', 'student_nrc_applying', 'student_dob', 'student_birthplace',
+  'state_region', 'township', 'student_phone', 'student_address', 'date',
+  'father_deceased', 'father_deceased_year', 'father_name_mm', 'father_name_en',
+  'father_race', 'father_religion', 'father_nrc', 'father_info', 'father_address', 'father_phone',
+  'mother_deceased', 'mother_deceased_year', 'mother_name_mm', 'mother_name_en',
+  'mother_race', 'mother_religion', 'mother_nrc', 'mother_info', 'mother_address', 'mother_phone',
+  'remove_photo',
+];
+
+function pickPersonalFields(raw) {
+  const out = {};
+  if (!raw || typeof raw !== 'object') return out;
+  for (const key of ALLOWED_PERSONAL_FIELDS) {
+    if (typeof raw[key] === 'string') {
+      out[key] = raw[key].trim().slice(0, 1000);
+    }
+  }
+  return out;
+}
+
+/**
+ * Ensures client-supplied personal fields cannot tamper with verified identity
+ * fields from `pre_approved` (new students) or `student` (returning students).
+ */
+function verifyAndCanonicalizeIdentity(draft, personal) {
+  if (draft.kind === 'new') {
+    const pre = draft.data?.pre_approved;
+    if (!pre) return { ok: false, error: 'Verified pre-approved record is missing from draft' };
+
+    const preDob = String(pre.dob || '').slice(0, 10);
+    const inputDob = String(personal.student_dob || '').slice(0, 10);
+    const nrcOk = pre.nrc === NRC_PENDING
+      ? Boolean(personal.student_nrc && String(personal.student_nrc).trim())
+      : nrcMatches(personal.student_nrc, pre.nrc);
+
+    const matches =
+      normalize(personal.seat_no) === normalize(pre.seat_no) &&
+      normalize(personal.student_name_mm) === normalize(pre.student_name_mm) &&
+      inputDob === preDob &&
+      nrcOk;
+
+    if (!matches) {
+      return { ok: false, error: 'Identity fields do not match your verified pre-approved record' };
+    }
+
+    // Overwrite with canonical server-side pre-approved values
+    personal.seat_no = pre.seat_no;
+    personal.student_name_mm = pre.student_name_mm;
+    personal.student_dob = preDob;
+    if (pre.nrc !== NRC_PENDING) {
+      personal.student_nrc = pre.nrc;
+    }
+    return { ok: true };
+  }
+
+  if (draft.kind === 'returning') {
+    const stu = draft.data?.student;
+    if (!stu) return { ok: false, error: 'Verified student record is missing from draft' };
+
+    if (personal.student_name_mm && normalize(personal.student_name_mm) !== normalize(stu.student_name_mm)) {
+      return { ok: false, error: 'Student name does not match your verified record' };
+    }
+    if (personal.student_nrc && !nrcMatches(personal.student_nrc, stu.student_nrc)) {
+      return { ok: false, error: 'Student NRC does not match your verified record' };
+    }
+
+    personal.student_name_mm = stu.student_name_mm;
+    personal.student_nrc = stu.student_nrc;
+    return { ok: true };
+  }
+
+  return { ok: false, error: 'Unsupported draft kind' };
+}
+
 function validatePersonal(p, { requirePreferences = false } = {}) {
   const errors = {};
   const req = (k) => { if (!p[k] || !String(p[k]).trim()) errors[k] = 'required'; };
@@ -353,8 +430,16 @@ router.post(
   validatePhotoFiles,
   asyncHandler(async (req, res) => {
     const draft = req.draft;
-    const body = { ...req.body };
-    delete body.photo;
+    const body = pickPersonalFields(req.body);
+    const removePhoto = body.remove_photo === '1';
+    delete body.remove_photo;
+
+    const idCheck = verifyAndCanonicalizeIdentity(draft, body);
+    if (!idCheck.ok) {
+      if (req.file) deleteUpload(publicPath(req.file, 'photos'));
+      return fail(res, idCheck.error, 403);
+    }
+
     const data = { ...(draft.data || {}), personal: body };
     const files = { ...(draft.files || {}) };
     const existingStudentPhoto = draft.data?.student?.photo_url;
@@ -366,12 +451,11 @@ router.post(
       }
       files.photo = publicPath(req.file, 'photos');
     }
-    if (body.remove_photo === '1') {
+    if (removePhoto) {
       if (files.photo && files.photo !== existingStudentPhoto) {
         fileToDelete = files.photo;
       }
       delete files.photo;
-      delete data.personal.photo_url;
     }
 
     const errors = validatePersonal(body);
@@ -515,7 +599,15 @@ router.post('/draft/:id/submit', requireActiveDraft, asyncHandler(async (req, re
 
   const data = draft.data || {};
   const files = draft.files || {};
-  const p = data.personal || {};
+  const p = { ...(data.personal || {}) };
+
+  const idCheck = verifyAndCanonicalizeIdentity(draft, p);
+  if (!idCheck.ok) return fail(res, idCheck.error, 403);
+
+  const personalErrors = validatePersonal(p);
+  if (Object.keys(personalErrors).length) {
+    return fail(res, 'Personal information is incomplete or invalid', 422, { errors: personalErrors });
+  }
 
   if (!data.payment_choice) return fail(res, 'Please choose a payment option', 422);
   for (const f of DOCUMENT_FIELDS) {
@@ -529,6 +621,9 @@ router.post('/draft/:id/submit', requireActiveDraft, asyncHandler(async (req, re
   try {
     const result = await withTransaction(async (client) => {
       if (draft.kind === 'new') {
+        const pre = data.pre_approved;
+        const canonicalNrc = pre.nrc === NRC_PENDING ? p.student_nrc : pre.nrc;
+        const canonicalDob = String(pre.dob || '').slice(0, 10);
         const prefs = data.preferences || [];
         const ins = await client.query(
           `INSERT INTO students (
@@ -545,11 +640,11 @@ router.post('/draft/:id/submit', requireActiveDraft, asyncHandler(async (req, re
              $24,$25,$26,$27,$28,$29,$30,$31,$32,$33,$34
            ) RETURNING student_id`,
           [
-            p.year || null, 'First Year', p.seat_no, p.entry_year, p.student_email,
+            p.year || null, 'First Year', pre.seat_no, p.entry_year, p.student_email,
             data.accommodation?.dormitory ? 1 : 0,
             JSON.stringify(prefs), prefs[0] || null,
-            p.student_name_mm, p.student_name_en, p.student_race, p.student_religion,
-            p.student_nrc, p.student_dob, p.student_birthplace, p.state_region, p.township,
+            pre.student_name_mm, p.student_name_en, p.student_race, p.student_religion,
+            canonicalNrc, canonicalDob, p.student_birthplace, p.state_region, p.township,
             p.student_phone, p.student_address, photoUrl, 'pending', paymentStatus, receiptPath,
             ...DOCUMENT_FIELDS.map(f => files[f]),
           ]
