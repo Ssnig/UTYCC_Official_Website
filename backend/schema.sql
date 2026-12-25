@@ -24,6 +24,7 @@ CREATE TABLE IF NOT EXISTS students (
     student_address       TEXT,
     "date"                TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     photo_url             TEXT,
+    hostel_photo_url      TEXT,
     status                VARCHAR(20) DEFAULT 'pending',
     payment_status        VARCHAR(20) DEFAULT 'pending',
     payment_receipt_path  TEXT,
@@ -39,7 +40,7 @@ CREATE TABLE IF NOT EXISTS students (
     doc_father_nrc_back   TEXT,
     doc_mother_nrc_front  TEXT,
     doc_mother_nrc_back   TEXT,
-    updated_at            TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    updated_at            TIMESTAMPTZ DEFAULT now()
 );
 
 CREATE TABLE IF NOT EXISTS fathers (
@@ -149,10 +150,31 @@ CREATE TABLE IF NOT EXISTS registration_drafts (
     status       VARCHAR(20) NOT NULL DEFAULT 'in_progress'
                  CHECK (status IN ('in_progress','submitted','expired')),
     student_id   INTEGER REFERENCES students(student_id) ON DELETE SET NULL,
-    expires_at   TIMESTAMP NOT NULL DEFAULT (CURRENT_TIMESTAMP + INTERVAL '7 days'),
-    created_at   TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    updated_at   TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    expires_at   TIMESTAMPTZ NOT NULL DEFAULT (now() + INTERVAL '7 days'),
+    created_at   TIMESTAMPTZ DEFAULT now(),
+    updated_at   TIMESTAMPTZ DEFAULT now()
 );
+
+-- Idempotent upgrades for existing databases
+ALTER TABLE students ADD COLUMN IF NOT EXISTS hostel_photo_url TEXT;
+ALTER TABLE students ALTER COLUMN updated_at TYPE TIMESTAMPTZ USING updated_at AT TIME ZONE 'UTC';
+ALTER TABLE students ALTER COLUMN updated_at SET DEFAULT now();
+ALTER TABLE registration_drafts ALTER COLUMN expires_at TYPE TIMESTAMPTZ USING expires_at AT TIME ZONE 'UTC';
+ALTER TABLE registration_drafts ALTER COLUMN expires_at SET DEFAULT (now() + INTERVAL '7 days');
+ALTER TABLE registration_drafts ALTER COLUMN created_at TYPE TIMESTAMPTZ USING created_at AT TIME ZONE 'UTC';
+ALTER TABLE registration_drafts ALTER COLUMN created_at SET DEFAULT now();
+ALTER TABLE registration_drafts ALTER COLUMN updated_at TYPE TIMESTAMPTZ USING updated_at AT TIME ZONE 'UTC';
+ALTER TABLE registration_drafts ALTER COLUMN updated_at SET DEFAULT now();
+
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint WHERE conname = 'chk_students_payment_status'
+  ) THEN
+    ALTER TABLE students ADD CONSTRAINT chk_students_payment_status
+      CHECK (payment_status IN ('pending','submitted','paid','rejected'));
+  END IF;
+END $$;
 
 CREATE INDEX IF NOT EXISTS idx_students_status ON students(status);
 CREATE INDEX IF NOT EXISTS idx_students_nrc ON students(student_nrc);
@@ -192,9 +214,12 @@ CREATE TRIGGER trg_students_change_log
 
 -- Keep students.updated_at fresh
 CREATE OR REPLACE FUNCTION touch_updated_at() RETURNS TRIGGER AS $$
-BEGIN NEW.updated_at = CURRENT_TIMESTAMP; RETURN NEW; END;
+BEGIN NEW.updated_at = now(); RETURN NEW; END;
 $$ LANGUAGE plpgsql;
 
 DROP TRIGGER IF EXISTS trg_students_updated_at ON students;
-CREATE TRIGGER trg_students_updated_at BEFORE UPDATE ON students
-    FOR EACH ROW EXECUTE FUNCTION touch_updated_at();
+CREATE TRIGGER trg_students_updated_at
+    BEFORE UPDATE ON students
+    FOR EACH ROW
+    WHEN (OLD.* IS DISTINCT FROM NEW.*)
+    EXECUTE FUNCTION touch_updated_at();

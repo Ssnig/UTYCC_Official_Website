@@ -1,10 +1,21 @@
 import 'dotenv/config';
 import { fileURLToPath } from 'node:url';
 
+const isProd = process.env.NODE_ENV === 'production';
+
+if (isProd) {
+  if (!process.env.DATABASE_URL) {
+    throw new Error('[config] DATABASE_URL must be set in production');
+  }
+  if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32) {
+    throw new Error('[config] JWT_SECRET must be set and at least 32 characters in production');
+  }
+}
+
 export const config = {
   port: parseInt(process.env.PORT || '4000', 10),
   nodeEnv: process.env.NODE_ENV || 'development',
-  isProd: process.env.NODE_ENV === 'production',
+  isProd,
   clientUrl: process.env.CLIENT_URL || 'http://localhost:5173',
   corsOrigins: (process.env.CORS_ORIGINS || process.env.CLIENT_URL || 'http://localhost:5173')
     .split(',').map(s => s.trim()).filter(Boolean),

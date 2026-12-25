@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { adminApi, ApiError } from '../api/client';
 import type { Student } from './types';
 import {
-  DASHBOARD_YEAR_OPTIONS,
+  ACADEMIC_YEAR_OPTIONS,
   DOCUMENT_LABELS,
   FILE_PLACEHOLDER,
   PHOTO_PLACEHOLDER,
@@ -183,7 +183,7 @@ export default function DashboardPage() {
             <div className="admin-field">
               <select value={yearFilter} onChange={(e) => setYearFilter(e.target.value)} aria-label="Filter by year">
                 <option value="">All Years</option>
-                {DASHBOARD_YEAR_OPTIONS.map((y) => (
+                {ACADEMIC_YEAR_OPTIONS.map((y) => (
                   <option key={y} value={y}>{y}</option>
                 ))}
               </select>
@@ -402,6 +402,15 @@ export default function DashboardPage() {
             <DTR k="Mother NRC" v={mother.nrc} />
             <DTR k="Mother Phone" v={mother.phone} />
           </DetailGrid>
+
+          {detailStudent.hostel_photo_url && (
+            <div className="admin-payment-receipt-section">
+              <h4 style={{ margin: '0 0 8px' }}>Hostel Photo</h4>
+              <a href={detailStudent.hostel_photo_url} target="_blank" rel="noreferrer">
+                <img src={detailStudent.hostel_photo_url} alt="Hostel" />
+              </a>
+            </div>
+          )}
 
           {(detailStudent.payment_receipt_path || detailStudent.payment_receipt_path_url) && (
             <div className="admin-payment-receipt-section">

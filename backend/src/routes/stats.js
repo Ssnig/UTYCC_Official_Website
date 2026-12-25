@@ -1,9 +1,11 @@
 import { Router } from 'express';
 import { query } from '../db.js';
 import { ok, asyncHandler } from '../utils/helpers.js';
-import { requireAdmin } from '../middleware/auth.js';
+import { validateBody, statsUpdateSchema } from '../utils/validate.js';
+import { requireAdmin, requireTrustedOrigin } from '../middleware/auth.js';
 
 const router = Router();
+router.use(requireTrustedOrigin);
 router.use(requireAdmin);
 
 async function getSettings(keys) {
@@ -20,8 +22,8 @@ router.get('/', asyncHandler(async (_req, res) => {
   });
 }));
 
-router.put('/', asyncHandler(async (req, res) => {
-  const { students_stat, acceptance_rate_stat } = req.body || {};
+router.put('/', validateBody(statsUpdateSchema), asyncHandler(async (req, res) => {
+  const { students_stat, acceptance_rate_stat } = req.body;
   for (const [key, value] of [['students_stat', students_stat], ['acceptance_rate_stat', acceptance_rate_stat]]) {
     if (value === undefined) continue;
     await query(
