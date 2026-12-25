@@ -36,7 +36,16 @@ function resolveDatabaseUrl() {
 
 function resolveSameSite() {
   const raw = (process.env.COOKIE_SAME_SITE || 'lax').trim().toLowerCase();
-  if (raw === 'strict' || raw === 'lax' || raw === 'none') return raw;
+  if (raw === 'none') {
+    if (isProd && process.env.ALLOW_CROSS_SITE_COOKIES !== 'true') {
+      throw new Error(
+        '[config] FATAL: COOKIE_SAME_SITE=none is blocked in production by default. '
+        + 'Use lax/strict, or set ALLOW_CROSS_SITE_COOKIES=true only if API and SPA are genuinely cross-site.'
+      );
+    }
+    return 'none';
+  }
+  if (raw === 'strict' || raw === 'lax') return raw;
   return 'lax';
 }
 

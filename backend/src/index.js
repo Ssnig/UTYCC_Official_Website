@@ -52,7 +52,7 @@ app.get('/api/csrf-token', (req, res) => {
 });
 
 app.use('/api', siteRoutes);
-app.use('/api/register', registerRoutes);
+app.use('/api/register', requireCsrfProtection, registerRoutes);
 app.use('/api/feedback', feedbackRoutes);
 app.use('/api/admin/auth', adminAuthRoutes);
 app.use('/api/admin/students', requireCsrfProtection, studentsRoutes);
