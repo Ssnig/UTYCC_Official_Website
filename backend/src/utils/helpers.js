@@ -74,3 +74,15 @@ export function parseBoundedInt(val, defaultVal, min, max) {
 export function isValidUuid(val) {
   return UUID_RE.test(String(val ?? '').trim());
 }
+
+export function parsePositiveIntArray(val, maxItems = 200) {
+  if (!Array.isArray(val) || val.length === 0 || val.length > maxItems) return null;
+  const parsed = [];
+  for (const item of val) {
+    if (typeof item !== 'number' && typeof item !== 'string') return null;
+    const id = parsePositiveInt(item);
+    if (!id) return null;
+    parsed.push(id);
+  }
+  return [...new Set(parsed)];
+}

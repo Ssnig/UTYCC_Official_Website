@@ -251,7 +251,11 @@ function validatePersonal(p, { requirePreferences = false } = {}) {
 // New students: verify against pre-approved list (was Verify_new.php)
 router.post('/verify-new', verifyLimiter, asyncHandler(async (req, res) => {
   const { sequence_no, seat_no, student_name_mm, nrc, dob } = req.body || {};
-  if (!sequence_no || !seat_no || !student_name_mm || !nrc || !dob) {
+  if (
+    typeof sequence_no !== 'string' || typeof seat_no !== 'string' ||
+    typeof student_name_mm !== 'string' || typeof nrc !== 'string' || typeof dob !== 'string' ||
+    !sequence_no.trim() || !seat_no.trim() || !student_name_mm.trim() || !nrc.trim() || !dob.trim()
+  ) {
     return fail(res, 'All verification fields are required', 422);
   }
 
@@ -287,7 +291,13 @@ router.post('/verify-new', verifyLimiter, asyncHandler(async (req, res) => {
 // Returning students step 1: verify identity (+ DOB) and send email OTP
 router.post('/verify-returning', verifyLimiter, perStudentVerifyLimiter, asyncHandler(async (req, res) => {
   const { student_name_mm, previous_seat_no, current_seat_no, student_nrc, student_dob, academic_year, major } = req.body || {};
-  if (!student_name_mm || !previous_seat_no || !current_seat_no || !student_nrc || !student_dob || !academic_year || !major) {
+  if (
+    typeof student_name_mm !== 'string' || typeof previous_seat_no !== 'string' ||
+    typeof current_seat_no !== 'string' || typeof student_nrc !== 'string' ||
+    typeof student_dob !== 'string' || typeof academic_year !== 'string' || typeof major !== 'string' ||
+    !student_name_mm.trim() || !previous_seat_no.trim() || !current_seat_no.trim() ||
+    !student_nrc.trim() || !student_dob.trim() || !academic_year.trim() || !major.trim()
+  ) {
     return fail(res, 'All verification fields including date of birth are required', 422);
   }
   const dobText = String(student_dob).slice(0, 10);
@@ -344,10 +354,13 @@ router.post('/verify-returning', verifyLimiter, perStudentVerifyLimiter, asyncHa
 // Returning students step 2: confirm 6-digit email OTP and issue cookie-bound draft
 router.post('/verify-returning/confirm', verifyLimiter, perStudentVerifyLimiter, asyncHandler(async (req, res) => {
   const { challengeId, otp } = req.body || {};
-  if (!UUID_RE.test(String(challengeId || ''))) {
+  if (typeof challengeId !== 'string' || !UUID_RE.test(challengeId)) {
     return fail(res, 'Invalid verification challenge', 400);
   }
-  const cleanOtp = String(otp || '').trim();
+  if (typeof otp !== 'string') {
+    return fail(res, 'Please enter a valid 6-digit verification code', 422);
+  }
+  const cleanOtp = otp.trim();
   if (!/^\d{6}$/.test(cleanOtp)) {
     return fail(res, 'Please enter a valid 6-digit verification code', 422);
   }

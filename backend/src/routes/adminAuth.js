@@ -29,7 +29,7 @@ const loginAccountLimiter = rateLimit({
   legacyHeaders: false,
   skipSuccessfulRequests: true,
   keyGenerator: (req) => {
-    const user = String(req.body?.username || '').trim().toLowerCase();
+    const user = typeof req.body?.username === 'string' ? req.body.username.trim().toLowerCase().slice(0, 50) : '';
     return user ? `acct:${user}` : `ip:${req.ip}`;
   },
   message: { success: false, error: 'Too many failed login attempts for this account. Please try again later.' },
@@ -37,9 +37,15 @@ const loginAccountLimiter = rateLimit({
 
 router.post('/login', requireSameOriginJson, loginLimiter, loginAccountLimiter, asyncHandler(async (req, res) => {
   const { username, password } = req.body || {};
-  if (!username || !password) return fail(res, 'Username and password are required', 422);
+  if (typeof username !== 'string' || typeof password !== 'string') {
+    return fail(res, 'Username and password must be valid strings', 422);
+  }
+  const cleanUser = username.trim();
+  if (!cleanUser || !password || cleanUser.length > 50 || password.length > 128) {
+    return fail(res, 'Invalid username or password format', 422);
+  }
 
-  const { rows } = await query('SELECT id, admin_user, password, token_version FROM admins WHERE admin_user = $1', [username]);
+  const { rows } = await query('SELECT id, admin_user, password, token_version FROM admins WHERE admin_user = $1', [cleanUser]);
   const admin = rows[0];
   if (!admin || !(await bcrypt.compare(password, admin.password))) {
     return fail(res, 'Invalid username or password', 401);

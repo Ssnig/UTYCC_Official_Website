@@ -28,13 +28,18 @@ router.post('/:id/reply', replyLimiter, asyncHandler(async (req, res) => {
   const id = parsePositiveInt(req.params.id);
   if (!id) return fail(res, 'Invalid feedback ID', 400);
   const { reply_message, email_subject } = req.body || {};
-  if (!reply_message?.trim()) return fail(res, 'Reply message is required', 422);
+  if (typeof reply_message !== 'string' || !reply_message.trim() || reply_message.length > 10000) {
+    return fail(res, 'Reply message must be a non-empty string (max 10000 chars)', 422);
+  }
+  if (email_subject !== undefined && email_subject !== null && (typeof email_subject !== 'string' || email_subject.length > 200)) {
+    return fail(res, 'Email subject must be a string (max 200 chars)', 422);
+  }
 
   const { rows } = await query('SELECT * FROM feedback WHERE feedback_id=$1', [id]);
   const fb = rows[0];
   if (!fb) return fail(res, 'Feedback not found', 404);
 
-  await sendSupportReplyEmail(fb.student_name, fb.student_email, email_subject, reply_message, fb.message);
+  await sendSupportReplyEmail(fb.student_name, fb.student_email, email_subject || undefined, reply_message, fb.message);
 
   await query(
     'UPDATE feedback SET reply_message=$2, replied_at=now() WHERE feedback_id=$1',

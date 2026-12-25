@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { query, withTransaction } from '../db.js';
-import { ok, fail, asyncHandler, DOCUMENT_FIELDS, parsePositiveInt, parseBoundedInt } from '../utils/helpers.js';
+import { ok, fail, asyncHandler, DOCUMENT_FIELDS, parsePositiveInt, parseBoundedInt, parsePositiveIntArray } from '../utils/helpers.js';
 import { requireAdmin } from '../middleware/auth.js';
 import { photoUpload, publicPath, deleteUpload, validatePhotoFiles, checkUploadQuota } from '../middleware/upload.js';
 import { sendWelcomeEmail, sendRejectionEmail } from '../services/email.js';
@@ -169,8 +169,8 @@ router.put('/:id', checkUploadQuota, photoUpload.single('student_photo'), valida
 
 // Approve pending students (was api.php?action=approve_students)
 router.post('/approve', asyncHandler(async (req, res) => {
-  const ids = Array.isArray(req.body?.ids) ? req.body.ids.map(Number).filter(Boolean) : [];
-  if (!ids.length) return fail(res, 'No students selected', 422);
+  const ids = parsePositiveIntArray(req.body?.ids, 200);
+  if (!ids) return fail(res, 'Provide 1 to 200 valid student IDs', 422);
 
   const { rows } = await query(
     `UPDATE students SET status='approved' WHERE student_id = ANY($1) AND status='pending' RETURNING student_id, student_name_en, student_email`,
@@ -186,8 +186,8 @@ router.post('/approve', asyncHandler(async (req, res) => {
 
 // Delete students (was api.php?action=delete) — removes files too
 router.post('/delete', asyncHandler(async (req, res) => {
-  const ids = Array.isArray(req.body?.ids) ? req.body.ids.map(Number).filter(Boolean) : [];
-  if (!ids.length) return fail(res, 'No students selected', 422);
+  const ids = parsePositiveIntArray(req.body?.ids, 200);
+  if (!ids) return fail(res, 'Provide 1 to 200 valid student IDs', 422);
 
   const { rows } = await query(
     `SELECT student_id, student_name_en, student_email, photo_url, payment_receipt_path,

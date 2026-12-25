@@ -42,16 +42,24 @@ router.get('/admins', requireSuperAdmin, asyncHandler(async (_req, res) => {
 
 router.post('/admins', requireSuperAdmin, asyncHandler(async (req, res) => {
   const { username, password, is_super_admin } = req.body || {};
-  if (!username || !password) return fail(res, 'Username and password are required', 422);
-  if (String(password).length < 8) return fail(res, 'Password must be at least 8 characters', 422);
+  if (typeof username !== 'string' || typeof password !== 'string') {
+    return fail(res, 'Username and password must be valid strings', 422);
+  }
+  const cleanUser = username.trim();
+  if (!cleanUser || cleanUser.length > 50) {
+    return fail(res, 'Username must be between 1 and 50 characters', 422);
+  }
+  if (password.length < 8 || password.length > 128) {
+    return fail(res, 'Password must be between 8 and 128 characters', 422);
+  }
 
-  const hash = await bcrypt.hash(password, 10);
+  const hash = await bcrypt.hash(password, 12);
   try {
-    const { rows } = await query('INSERT INTO admins (admin_user, password) VALUES ($1,$2) RETURNING id', [username, hash]);
+    const { rows } = await query('INSERT INTO admins (admin_user, password) VALUES ($1,$2) RETURNING id', [cleanUser, hash]);
     if (is_super_admin) {
       await query('INSERT INTO super_admins (super_admin_id) VALUES ($1)', [rows[0].id]);
     }
-    ok(res, { admin: { id: rows[0].id, user: username, isSuperAdmin: !!is_super_admin } }, 201);
+    ok(res, { admin: { id: rows[0].id, user: cleanUser, isSuperAdmin: !!is_super_admin } }, 201);
   } catch (err) {
     if (err.code === '23505') return fail(res, 'Username already exists', 409);
     throw err;
