@@ -34,10 +34,17 @@ function resolveDatabaseUrl() {
   return val;
 }
 
+function resolveSameSite() {
+  const raw = (process.env.COOKIE_SAME_SITE || 'lax').trim().toLowerCase();
+  if (raw === 'strict' || raw === 'lax' || raw === 'none') return raw;
+  return 'lax';
+}
+
 export const config = {
   port: parseInt(process.env.PORT || '4000', 10),
   nodeEnv,
   isProd,
+  cookieSameSite: resolveSameSite(),
   clientUrl: process.env.CLIENT_URL || 'http://localhost:5173',
   corsOrigins: (process.env.CORS_ORIGINS || process.env.CLIENT_URL || 'http://localhost:5173')
     .split(',').map(s => s.trim()).filter(Boolean),

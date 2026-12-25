@@ -19,8 +19,8 @@ export function signAdminToken(admin) {
 export function setAuthCookie(res, token) {
   res.cookie(COOKIE_NAME, token, {
     httpOnly: true,
-    sameSite: config.isProd ? 'none' : 'lax',
-    secure: config.isProd,
+    sameSite: config.cookieSameSite,
+    secure: config.isProd || config.cookieSameSite === 'none',
     maxAge: 8 * 60 * 60 * 1000,
     path: '/',
   });

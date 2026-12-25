@@ -4,6 +4,7 @@ import rateLimit from 'express-rate-limit';
 import { query } from '../db.js';
 import { ok, fail, asyncHandler } from '../utils/helpers.js';
 import { signAdminToken, setAuthCookie, clearAuthCookie, requireAdmin } from '../middleware/auth.js';
+import { issueCsrfCookie, ensureCsrfCookie, requireSameOriginJson, requireCsrfProtection } from '../middleware/csrf.js';
 
 const router = Router();
 
@@ -15,7 +16,7 @@ const loginLimiter = rateLimit({
   message: { success: false, error: 'Too many login attempts. Please try again later.' },
 });
 
-router.post('/login', loginLimiter, asyncHandler(async (req, res) => {
+router.post('/login', requireSameOriginJson, loginLimiter, asyncHandler(async (req, res) => {
   const { username, password } = req.body || {};
   if (!username || !password) return fail(res, 'Username and password are required', 422);
 
@@ -34,15 +35,17 @@ router.post('/login', loginLimiter, asyncHandler(async (req, res) => {
     token_version: admin.token_version,
   });
   setAuthCookie(res, token);
-  ok(res, { admin: { id: admin.id, user: admin.admin_user, isSuperAdmin: isSuper } });
+  const csrfToken = issueCsrfCookie(res);
+  ok(res, { admin: { id: admin.id, user: admin.admin_user, isSuperAdmin: isSuper }, csrfToken });
 }));
 
-router.post('/logout', (_req, res) => {
+router.post('/logout', requireCsrfProtection, (_req, res) => {
   clearAuthCookie(res);
   ok(res, { message: 'Logged out' });
 });
 
 router.get('/me', requireAdmin, (req, res) => {
+  ensureCsrfCookie(req, res);
   ok(res, { admin: req.admin });
 });
 
@@ -54,7 +57,7 @@ const passwordChangeLimiter = rateLimit({
   message: { success: false, error: 'Too many password change attempts. Please try again later.' },
 });
 
-router.post('/change-password', requireAdmin, passwordChangeLimiter, asyncHandler(async (req, res) => {
+router.post('/change-password', requireCsrfProtection, requireAdmin, passwordChangeLimiter, asyncHandler(async (req, res) => {
   const { currentPassword, newPassword } = req.body || {};
   if (typeof currentPassword !== 'string' || typeof newPassword !== 'string' || !currentPassword || !newPassword) {
     return fail(res, 'Current password and new password are required', 422);

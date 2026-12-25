@@ -7,6 +7,7 @@ import path from 'node:path';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { config } from './config.js';
+import { ensureCsrfCookie, requireCsrfProtection } from './middleware/csrf.js';
 import uploadsRoutes from './routes/uploads.js';
 
 import siteRoutes from './routes/site.js';
@@ -32,7 +33,6 @@ app.use(cors({
   credentials: true,
 }));
 app.use(express.json({ limit: '1mb' }));
-app.use(express.urlencoded({ extended: true, limit: '1mb' }));
 app.use(cookieParser());
 
 // Uploaded files served through authorized streaming route (no direct static PII exposure)
@@ -45,19 +45,23 @@ app.use('/uploads', uploadsRoutes);
 app.use('/api/uploads', uploadsRoutes);
 
 app.get('/api/health', (_req, res) => res.json({ status: 'ok', time: new Date().toISOString() }));
+app.get('/api/csrf-token', (req, res) => {
+  const csrfToken = ensureCsrfCookie(req, res);
+  res.json({ success: true, csrfToken });
+});
 
 app.use('/api', siteRoutes);
 app.use('/api/register', registerRoutes);
 app.use('/api/feedback', feedbackRoutes);
 app.use('/api/admin/auth', adminAuthRoutes);
-app.use('/api/admin/students', studentsRoutes);
-app.use('/api/admin/results', resultsRoutes);
-app.use('/api/admin/stats', statsRoutes);
-app.use('/api/admin/pre-approved', preapprovedRoutes);
-app.use('/api/admin/feedback', feedbackAdminRoutes);
-app.use('/api/admin/activities', activitiesAdminRoutes);
-app.use('/api/admin/settings', settingsRoutes);
-app.use('/api/admin/changes', changesRoutes);
+app.use('/api/admin/students', requireCsrfProtection, studentsRoutes);
+app.use('/api/admin/results', requireCsrfProtection, resultsRoutes);
+app.use('/api/admin/stats', requireCsrfProtection, statsRoutes);
+app.use('/api/admin/pre-approved', requireCsrfProtection, preapprovedRoutes);
+app.use('/api/admin/feedback', requireCsrfProtection, feedbackAdminRoutes);
+app.use('/api/admin/activities', requireCsrfProtection, activitiesAdminRoutes);
+app.use('/api/admin/settings', requireCsrfProtection, settingsRoutes);
+app.use('/api/admin/changes', requireCsrfProtection, changesRoutes);
 
 // 404 for unknown API routes
 app.use('/api', (_req, res) => res.status(404).json({ success: false, error: 'Not found' }));
