@@ -1,4 +1,6 @@
 import { Router } from 'express';
+import crypto from 'node:crypto';
+import bcrypt from 'bcryptjs';
 import rateLimit from 'express-rate-limit';
 import { query, withTransaction } from '../db.js';
 import { config } from '../config.js';
@@ -8,7 +10,7 @@ import {
   validatePhotoFiles, validateDocumentFiles, validateReceiptFiles, checkUploadQuota,
 } from '../middleware/upload.js';
 import { setDraftCookie, clearDraftCookie, verifyDraftCookie } from '../middleware/draftAuth.js';
-import { sendWelcomeEmail } from '../services/email.js';
+import { sendWelcomeEmail, sendVerificationOtpEmail } from '../services/email.js';
 
 const router = Router();
 
@@ -19,6 +21,29 @@ const verifyLimiter = rateLimit({
   legacyHeaders: false,
   message: { success: false, error: 'Too many attempts. Please try again later.' },
 });
+
+const perStudentVerifyLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 5,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: (req) => {
+    const nrc = normalize(req.body?.student_nrc || '').toLowerCase();
+    const seat = normalize(req.body?.previous_seat_no || '').toLowerCase();
+    const challenge = String(req.body?.challengeId || '').trim().toLowerCase();
+    if (challenge) return `otp:${challenge}`;
+    if (nrc || seat) return `ret:${nrc}:${seat}`;
+    return `ip:${req.ip}`;
+  },
+  message: { success: false, error: 'Too many verification attempts for this record. Please wait 15 minutes.' },
+});
+
+function maskEmail(email) {
+  const [local, domain] = String(email || '').split('@');
+  if (!local || !domain) return '***';
+  const visible = local.length <= 2 ? local[0] : `${local[0]}${'*'.repeat(Math.min(local.length - 2, 5))}${local[local.length - 1]}`;
+  return `${visible}@${domain}`;
+}
 
 const draftLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
@@ -91,6 +116,7 @@ export async function cleanupExpiredDrafts() {
     if (rows.length) {
       console.log(`[cleanup] expired ${rows.length} stale registration draft(s) and removed their uploads`);
     }
+    await query('DELETE FROM returning_verification_otps WHERE expires_at <= now() OR consumed_at IS NOT NULL');
   } catch (err) {
     console.error('[cleanup] failed to clean expired drafts:', err.message);
   }
@@ -181,19 +207,21 @@ router.post('/verify-new', verifyLimiter, asyncHandler(async (req, res) => {
   ok(res, { draftId: draft[0].id });
 }));
 
-// Returning students: verify against existing record (was verify_student.php)
-router.post('/verify-returning', verifyLimiter, asyncHandler(async (req, res) => {
-  const { student_name_mm, previous_seat_no, current_seat_no, student_nrc, academic_year, major } = req.body || {};
-  if (!student_name_mm || !previous_seat_no || !current_seat_no || !student_nrc || !academic_year || !major) {
-    return fail(res, 'All verification fields are required', 422);
+// Returning students step 1: verify identity (+ DOB) and send email OTP
+router.post('/verify-returning', verifyLimiter, perStudentVerifyLimiter, asyncHandler(async (req, res) => {
+  const { student_name_mm, previous_seat_no, current_seat_no, student_nrc, student_dob, academic_year, major } = req.body || {};
+  if (!student_name_mm || !previous_seat_no || !current_seat_no || !student_nrc || !student_dob || !academic_year || !major) {
+    return fail(res, 'All verification fields including date of birth are required', 422);
   }
+  const dobText = String(student_dob).slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dobText)) return fail(res, 'Invalid date of birth format', 422);
   if (!ACADEMIC_YEARS.includes(academic_year)) return fail(res, 'Invalid academic year', 422);
   const majorCode = String(major).toUpperCase();
   if (!MAJORS.includes(majorCode)) return fail(res, 'Invalid major', 422);
 
   const { rows } = await query(
-    `SELECT student_id, student_name_mm, seat_no, student_nrc, student_email, student_dob,
-            student_name_en, photo_url, academic_year
+    `SELECT student_id, student_name_mm, student_name_en, student_email,
+            to_char(student_dob, 'YYYY-MM-DD') AS dob_text
      FROM students
      WHERE lower(regexp_replace(student_name_mm, '\\s+', '', 'g')) = lower(regexp_replace($1, '\\s+', '', 'g'))
        AND regexp_replace(seat_no, '\\s+', '', 'g') = regexp_replace($2, '\\s+', '', 'g')
@@ -201,15 +229,97 @@ router.post('/verify-returning', verifyLimiter, asyncHandler(async (req, res) =>
     [student_name_mm, previous_seat_no, student_nrc]
   );
   const student = rows[0];
-  if (!student) return fail(res, 'Verification failed. Student not found.', 403);
+  if (!student || student.dob_text !== dobText) {
+    return fail(res, 'Verification failed. Details do not match our records.', 403);
+  }
+  if (!student.student_email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(student.student_email)) {
+    return fail(res, 'No verified email address is on file for this student record. Please contact Student Affairs.', 403);
+  }
 
+  // Invalidate any prior unconsumed OTPs for this student
+  await query(
+    'UPDATE returning_verification_otps SET consumed_at = now() WHERE student_id = $1 AND consumed_at IS NULL',
+    [student.student_id]
+  );
+
+  const otpCode = String(crypto.randomInt(100000, 1000000));
+  const codeHash = await bcrypt.hash(otpCode, 10);
+  const { rows: challengeRows } = await query(
+    `INSERT INTO returning_verification_otps (student_id, code_hash, payload, expires_at)
+     VALUES ($1, $2, $3, now() + INTERVAL '10 minutes')
+     RETURNING id`,
+    [student.student_id, codeHash, JSON.stringify({ academic_year, major: majorCode, current_seat_no })]
+  );
+
+  await sendVerificationOtpEmail(
+    student.student_name_en || student.student_name_mm,
+    student.student_email,
+    otpCode
+  );
+
+  ok(res, {
+    otpRequired: true,
+    challengeId: challengeRows[0].id,
+    maskedEmail: maskEmail(student.student_email),
+  });
+}));
+
+// Returning students step 2: confirm 6-digit email OTP and issue cookie-bound draft
+router.post('/verify-returning/confirm', verifyLimiter, perStudentVerifyLimiter, asyncHandler(async (req, res) => {
+  const { challengeId, otp } = req.body || {};
+  if (!UUID_RE.test(String(challengeId || ''))) {
+    return fail(res, 'Invalid verification challenge', 400);
+  }
+  const cleanOtp = String(otp || '').trim();
+  if (!/^\d{6}$/.test(cleanOtp)) {
+    return fail(res, 'Please enter a valid 6-digit verification code', 422);
+  }
+
+  const { rows } = await query(
+    `SELECT * FROM returning_verification_otps
+     WHERE id = $1 AND consumed_at IS NULL AND expires_at > now()`,
+    [challengeId]
+  );
+  const challenge = rows[0];
+  if (!challenge || challenge.attempts >= 5) {
+    return fail(res, 'Verification code has expired or exceeded maximum attempts. Please start again.', 403);
+  }
+
+  const matches = await bcrypt.compare(cleanOtp, challenge.code_hash);
+  if (!matches) {
+    await query('UPDATE returning_verification_otps SET attempts = attempts + 1 WHERE id = $1', [challenge.id]);
+    return fail(res, 'Invalid verification code', 403);
+  }
+
+  const consumed = await query(
+    'UPDATE returning_verification_otps SET consumed_at = now() WHERE id = $1 AND consumed_at IS NULL RETURNING id',
+    [challenge.id]
+  );
+  if (!consumed.rows.length) {
+    return fail(res, 'Verification code has already been used', 403);
+  }
+
+  // Load only the minimal fields required by the returning wizard (avoid leaking extra PII)
+  const { rows: studentRows } = await query(
+    `SELECT student_id, student_name_mm, student_name_en, seat_no, student_nrc, academic_year, photo_url
+     FROM students WHERE student_id = $1`,
+    [challenge.student_id]
+  );
+  const student = studentRows[0];
+  if (!student) return fail(res, 'Student record not found', 404);
+
+  const nd = challenge.payload || {};
   const { rows: draft } = await query(
     `INSERT INTO registration_drafts (kind, data, expires_at)
      VALUES ('returning', $1, CURRENT_TIMESTAMP + ($2::int * INTERVAL '1 hour'))
      RETURNING id`,
     [JSON.stringify({
       student_id: student.student_id,
-      new_data: { academic_year, major: majorCode, current_seat_no },
+      new_data: {
+        academic_year: nd.academic_year,
+        major: nd.major,
+        current_seat_no: nd.current_seat_no,
+      },
       student,
     }), config.draftTtlHours]
   );

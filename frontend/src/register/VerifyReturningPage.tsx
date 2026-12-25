@@ -25,8 +25,12 @@ export default function VerifyReturningPage() {
   const [prevSeat, setPrevSeat] = useState('');
   const [currSeat, setCurrSeat] = useState('');
   const [nrc, setNrc] = useState('');
+  const [dob, setDob] = useState('');
   const [year, setYear] = useState('');
   const [major, setMajor] = useState('');
+  const [challengeId, setChallengeId] = useState<string | null>(null);
+  const [maskedEmail, setMaskedEmail] = useState('');
+  const [otp, setOtp] = useState('');
   const [errors, setErrors] = useState<string[]>([]);
   const [submitting, setSubmitting] = useState(false);
 
@@ -39,6 +43,7 @@ export default function VerifyReturningPage() {
     if (!prevSeat.trim()) local.push('အရင်နှစ် ခုံအမှတ် ထည့်သွင်းရန်လိုအပ်ပါသည်။');
     if (!currSeat.trim()) local.push('အခုနှစ် ခုံအမှတ် ထည့်သွင်းရန်လိုအပ်ပါသည်။');
     if (!nrc) local.push('နိုင်ငံသားစိစစ်ရေးကတ်အမှတ် ထည့်သွင်းရန်လိုအပ်ပါသည်။');
+    if (!dob) local.push('မွေးသက္ကရာဇ် ထည့်သွင်းရန်လိုအပ်ပါသည်။');
     if (!year) local.push('ယခုသင်တန်းနှစ် ရွေးချယ်ရန်လိုအပ်ပါသည်။');
     if (!major) local.push('အထူးပြုဘာသာ ရွေးချယ်ရန်လိုအပ်ပါသည်။');
     if (local.length) { setErrors(local); return; }
@@ -51,10 +56,17 @@ export default function VerifyReturningPage() {
         previous_seat_no: prevSeat.trim(),
         current_seat_no: currSeat.trim(),
         student_nrc: nrc,
+        student_dob: dob,
         academic_year: year,
         major,
       });
-      navigate(`/register/draft/${res.draftId}/personal`);
+      if (res.otpRequired && res.challengeId) {
+        setChallengeId(res.challengeId);
+        setMaskedEmail(res.maskedEmail || '');
+        setOtp('');
+      } else if (res.draftId) {
+        navigate(`/register/draft/${res.draftId}/personal`);
+      }
     } catch (err) {
       if (err instanceof ApiError) {
         if (err.status === 429) {
@@ -62,6 +74,30 @@ export default function VerifyReturningPage() {
         } else {
           setErrors([err.message || 'သင်ဖြည့်သွင်းလိုက်သော အချက်အလက်များသည် မှတ်တမ်းများနှင့် ကိုက်ညီမှုမရှိပါ။ ကျေးဇူးပြု၍ ပြန်လည်စစ်ဆေးပါ။']);
         }
+      } else {
+        setErrors(['An error occurred. Please try again later.']);
+      }
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleConfirmOtp = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!challengeId) return;
+    const cleanOtp = otp.trim();
+    if (!/^\d{6}$/.test(cleanOtp)) {
+      setErrors(['ဂဏန်း ၆ လုံးပါ အတည်ပြုကုဒ်ကို မှန်ကန်စွာ ထည့်သွင်းပါ။']);
+      return;
+    }
+    setSubmitting(true);
+    setErrors([]);
+    try {
+      const res = await registerApi.confirmReturningOtp({ challengeId, otp: cleanOtp });
+      navigate(`/register/draft/${res.draftId}/personal`);
+    } catch (err) {
+      if (err instanceof ApiError) {
+        setErrors([err.message || 'အတည်ပြုကုဒ် မမှန်ကန်ပါ သို့မဟုတ် သက်တမ်းကုန်ဆုံးသွားပါပြီ။']);
       } else {
         setErrors(['An error occurred. Please try again later.']);
       }
@@ -85,6 +121,42 @@ export default function VerifyReturningPage() {
             </div>
           )}
 
+          {challengeId ? (
+            <form onSubmit={handleConfirmOtp} noValidate>
+              <div className="space-y-6">
+                <div className="bg-indigo-50 border border-indigo-200 text-indigo-800 p-4 rounded-lg text-sm">
+                  သင်၏ အီးမေးလ် <strong>{maskedEmail}</strong> သို့ ဂဏန်း ၆ လုံးပါ အတည်ပြုကုဒ် ပေးပို့ထားပါသည်။ (၁၀ မိနစ်အတွင်း ထည့်သွင်းပါ)
+                </div>
+
+                <div>
+                  <label htmlFor="otp_code" className="block text-sm font-medium text-gray-700">အတည်ပြုကုဒ် (6-digit OTP)</label>
+                  <input
+                    type="text"
+                    id="otp_code"
+                    inputMode="numeric"
+                    maxLength={6}
+                    value={otp}
+                    onChange={e => setOtp(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                    placeholder="000000"
+                    required
+                    className={`${inputCls} text-center tracking-widest text-lg font-mono`}
+                  />
+                </div>
+              </div>
+
+              <div className="mt-8 flex flex-col gap-3">
+                <button type="submit" disabled={submitting}
+                  className="w-full flex justify-center py-3 px-4 border border-transparent rounded-full shadow-sm text-sm font-medium text-white bg-indigo-600 hover:bg-indigo-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-indigo-500 transition-transform transform hover:scale-105 disabled:opacity-60">
+                  {submitting ? 'အတည်ပြုနေပါသည်...' : 'ကုဒ်အတည်ပြုပြီး ဆက်လက်လုပ်ဆောင်ရန်'}
+                </button>
+                <button type="button" disabled={submitting}
+                  onClick={() => { setChallengeId(null); setOtp(''); setErrors([]); }}
+                  className="w-full py-2.5 px-4 border border-gray-300 rounded-full text-sm font-medium text-gray-700 hover:bg-gray-50">
+                  နောက်သို့ပြန်သွားရန်
+                </button>
+              </div>
+            </form>
+          ) : (
           <form onSubmit={handleSubmit} noValidate>
             <div className="space-y-6">
               <div>
@@ -107,6 +179,11 @@ export default function VerifyReturningPage() {
                 <div className="mt-1">
                   <NrcInputGroup townships={TOWN} value={nrc} onChange={setNrc} inputClassName="px-3 py-2" />
                 </div>
+              </div>
+
+              <div>
+                <label htmlFor="student_dob" className="block text-sm font-medium text-gray-700">မွေးသက္ကရာဇ်</label>
+                <input type="date" id="student_dob" value={dob} onChange={e => setDob(e.target.value)} required className={inputCls} />
               </div>
 
               <hr className="border-gray-200" />
@@ -135,6 +212,7 @@ export default function VerifyReturningPage() {
               </button>
             </div>
           </form>
+          )}
         </div>
       </main>
     </div>

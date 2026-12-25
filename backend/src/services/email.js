@@ -70,3 +70,19 @@ export async function sendSupportReplyEmail(name, email, subject, replyMessage, 
       <p>Best regards,<br>UTYCC Student Affairs</p>`),
   });
 }
+
+export async function sendVerificationOtpEmail(name, email, otpCode) {
+  if (!transporter && !config.isProd) {
+    console.log(`[email:dev-otp] To: ${email} | OTP: ${otpCode}`);
+  }
+  return sendMail({
+    to: email,
+    subject: 'UTYCC Returning Student Verification Code',
+    html: layout('Verification Code', `
+      <p>Dear ${name || 'Student'},</p>
+      <p>Use the following one-time verification code to continue your returning student registration:</p>
+      <p style="font-size:28px;font-weight:bold;letter-spacing:6px;color:#1e3a8a;margin:20px 0">${otpCode}</p>
+      <p>This code expires in 10 minutes. If you did not request this, you can safely ignore this email.</p>
+      <p>Best regards,<br>UTYCC Student Affairs</p>`),
+  });
+}

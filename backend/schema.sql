@@ -165,6 +165,19 @@ CREATE INDEX IF NOT EXISTS idx_preferences_student ON preferences(student_id);
 CREATE INDEX IF NOT EXISTS idx_exam_results_filters ON exam_results(year, semester, major);
 CREATE INDEX IF NOT EXISTS idx_drafts_status ON registration_drafts(status);
 
+-- Returning-student email OTP challenges (2FA for returning verification)
+CREATE TABLE IF NOT EXISTS returning_verification_otps (
+    id          UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    student_id  INTEGER NOT NULL REFERENCES students(student_id) ON DELETE CASCADE,
+    code_hash   VARCHAR(255) NOT NULL,
+    payload     JSONB NOT NULL DEFAULT '{}'::jsonb,
+    attempts    SMALLINT NOT NULL DEFAULT 0,
+    expires_at  TIMESTAMPTZ NOT NULL,
+    consumed_at TIMESTAMPTZ,
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_returning_otps_student ON returning_verification_otps(student_id);
+
 -- Change log for admin dashboard live-update polling (replaces Admin/check_update.php)
 CREATE TABLE IF NOT EXISTS change_log (
     id         BIGSERIAL PRIMARY KEY,

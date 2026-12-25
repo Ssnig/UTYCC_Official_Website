@@ -101,6 +101,8 @@ export const siteApi = {
 export const registerApi = {
   verifyNew: (data: any) => api.post('/register/verify-new', data),
   verifyReturning: (data: any) => api.post('/register/verify-returning', data),
+  confirmReturningOtp: (data: { challengeId: string; otp: string }) =>
+    api.post('/register/verify-returning/confirm', data),
   getDraft: (id: string) => api.get(`/register/draft/${id}`),
   savePersonal: (id: string, formData: FormData) => api.post(`/register/draft/${id}/personal`, formData),
   savePreferences: (id: string, prefs: Record<string, string>) => api.post(`/register/draft/${id}/preferences`, prefs),
