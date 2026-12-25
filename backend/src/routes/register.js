@@ -100,10 +100,9 @@ const requireHostelEligible = (req, res, next) => {
 export async function cleanupExpiredDrafts() {
   try {
     const { rows } = await query(
-      `UPDATE registration_drafts
-       SET status = 'expired', updated_at = now()
-       WHERE status = 'in_progress' AND expires_at <= now()
-       RETURNING id, files, data`
+      `SELECT id, files, data
+       FROM registration_drafts
+       WHERE status = 'in_progress' AND expires_at <= now()`
     );
     for (const row of rows) {
       const existingStudentPhoto = row.data?.student?.photo_url;
@@ -114,8 +113,29 @@ export async function cleanupExpiredDrafts() {
       }
     }
     if (rows.length) {
-      console.log(`[cleanup] expired ${rows.length} stale registration draft(s) and removed their uploads`);
+      const ids = rows.map((r) => r.id);
+      await query(
+        `UPDATE registration_drafts
+         SET status = 'expired', data = '{}'::jsonb, files = '{}'::jsonb, updated_at = now()
+         WHERE id = ANY($1::uuid[])`,
+        [ids]
+      );
+      console.log(`[cleanup] expired and scrubbed ${rows.length} stale registration draft(s)`);
     }
+
+    // Scrub any legacy submitted/expired rows that still hold PII, and purge old stubs past retention
+    await query(
+      `UPDATE registration_drafts
+       SET data = '{}'::jsonb, files = '{}'::jsonb
+       WHERE status IN ('submitted', 'expired')
+         AND (data <> '{}'::jsonb OR files <> '{}'::jsonb)`
+    );
+    await query(
+      `DELETE FROM registration_drafts
+       WHERE status IN ('submitted', 'expired')
+         AND updated_at <= now() - ($1::int * INTERVAL '1 day')`,
+      [config.draftRetentionDays]
+    );
     await query('DELETE FROM returning_verification_otps WHERE expires_at <= now() OR consumed_at IS NOT NULL');
   } catch (err) {
     console.error('[cleanup] failed to clean expired drafts:', err.message);
@@ -723,8 +743,12 @@ router.post('/draft/:id/submit', requireActiveDraft, asyncHandler(async (req, re
       return { studentId: data.student_id, kind: 'returning' };
     });
 
-    await query("UPDATE registration_drafts SET status='submitted', student_id=$2, updated_at=now() WHERE id=$1",
-      [draft.id, result.studentId]);
+    await query(
+      `UPDATE registration_drafts
+       SET status = 'submitted', student_id = $2, data = '{}'::jsonb, files = '{}'::jsonb, updated_at = now()
+       WHERE id = $1`,
+      [draft.id, result.studentId]
+    );
     clearDraftCookie(res);
 
     ok(res, { student_id: result.studentId, message: 'Registration submitted successfully' });

@@ -99,6 +99,7 @@ export const config = {
   jwtMaxAgeMs: parseDurationMs(jwtExpiresIn, 2 * 60 * 60 * 1000),
   draftTokenSecret: resolveSecret('DRAFT_TOKEN_SECRET'),
   draftTtlHours: Math.max(1, Math.min(parseInt(process.env.DRAFT_TTL_HOURS || '24', 10) || 24, 168)),
+  draftRetentionDays: Math.max(1, Math.min(parseInt(process.env.DRAFT_RETENTION_DAYS || '7', 10) || 7, 90)),
   maxFileSize: parseInt(process.env.MAX_FILE_SIZE || '5242880', 10),
   maxUploadStorageBytes: parseInt(process.env.MAX_UPLOAD_STORAGE_BYTES || String(2 * 1024 * 1024 * 1024), 10),
   uploadDir: process.env.UPLOAD_DIR || fileURLToPath(new URL('../uploads/', import.meta.url)),

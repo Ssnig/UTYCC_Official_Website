@@ -58,3 +58,12 @@
   - Validated pagination bounds (`limit` 1..200, `page` >= 1) and positive integer / UUID path params across all routes.
 - **DB Migration Notes (`backend/schema.sql`)**:
   - Re-run `cd backend && npm run db:migrate` (all changes are idempotent): adds `admins.token_version INTEGER NOT NULL DEFAULT 1`, updates `registration_drafts.expires_at` default to 24 hours, and creates `returning_verification_otps`.
+- **Follow-up Audit Remediation (branch `rock-security`)**:
+  - Locked pre-approved and returning identity fields (`seat_no`, `student_name_mm`, `student_dob`, `student_nrc`) at both `/draft/:id/personal` and `/draft/:id/submit` and allowlisted personal form fields.
+  - Added legacy default password (`admin123`) startup/login guard in production (`backend/src/utils/adminGuard.js`) and offline rotation CLI (`cd backend && npm run admin:reset-password`).
+  - Removed client-controlled `data.personal.photo_url` from draft upload authorization (`backend/src/routes/uploads.js`).
+  - Extended `requireCsrfProtection` to all `/api/register/*` routes and blocked `COOKIE_SAME_SITE=none` in production without explicit `ALLOW_CROSS_SITE_COOKIES=true`.
+  - Added strict string type/length checks on auth/settings/feedback/register bodies and `parsePositiveIntArray()` validation on batch student approve/delete IDs.
+  - Added Express production SPA serving (`SERVE_FRONTEND=true`) with full HTTP security headers (`CSP` + `frame-ancestors 'none'`, `X-Frame-Options: DENY`, `HSTS`, `Permissions-Policy`), narrowed `index.html` CSP, and added `deploy/nginx.conf.example`.
+  - Made `NODE_ENV` fail-closed (any unset/non-dev value treated as production) and rejected `TRUST_PROXY=true` in production.
+  - Scrubbed `data`/`files` PII from submitted and expired drafts immediately and added configurable retention purging (`DRAFT_RETENTION_DAYS`).
