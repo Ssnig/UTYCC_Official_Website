@@ -63,3 +63,13 @@
   - **Infrastructure & Frontend**: Configurable `TRUST_PROXY` (blocks `true` in prod), per-account login rate limiting, HTML-escaped emails with plain-text fallbacks, split dev/prod CSP + Font Awesome SRI, Express `SERVE_FRONTEND` + `deploy/nginx.conf.example`, and dark-mode contrast fix on `/admin/login`.
 - **Combined DB Migration Notes (`backend/schema.sql`)**:
   - Re-run `cd backend && npm run db:migrate` (all statements idempotent): applies `students.hostel_photo_url`, `TIMESTAMPTZ` upgrades, `chk_students_payment_status`, `admins.token_version`, 24h `registration_drafts.expires_at` default, and `returning_verification_otps`.
+
+## 2026-12-28 — Local scan fixes & legacy MySQL data migration
+- Installed missing deps after upstream pull (`file-type`, `zod`, `mysql2`); `npm audit` clean.
+- Re-ran `db:migrate` locally — applied all new idempotent ALTERs.
+- Generated strong `JWT_SECRET` + `DRAFT_TOKEN_SECRET` (48-byte random) into `backend/.env` — placeholder warnings resolved.
+- Rotated admin password via `npm run admin:reset-password` (random generated, all sessions revoked via `token_version`).
+- Repaired mojibake in `activities` row (earlier psql insert had mangled Myanmar text).
+- **Found legacy MySQL `registration_db` live on :3306** and wrote `backend/scripts/migrate-from-mysql.js` (`MYSQL_URL` env, default `mysql://root:root@127.0.0.1:3306/registration_db`). Migrated: 1 student (+fathers/mothers, `student_id=157` preserved, file paths rewritten to `/uploads/<sub>/`), 4 pre-approved (seed rows kept on conflict — live MySQL copy contains `?` mojibake), 1 feedback, 1 exam_result (`../uploadResults/…` → `/uploads/results/…`, major `ist`→`IST`), site_settings (announcement now `enabled` with real text), stats_settings, 7 admins (IDs + bcrypt hashes preserved) + super_admin mapping.
+- Note: legacy upload *files* are not in this repo (PHP dirs removed upstream) — copy from production backup into `backend/uploads/{photos,documents,receipts,results,activities}/` when available; DB paths already point at the new locations.
+- Verified: backend :4000 healthy, frontend :5173 dev server running, `/api` proxy OK, `npm run build` + `tsc --noEmit` clean.
